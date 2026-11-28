@@ -42,6 +42,41 @@ function succeeded(response, label) {
   return response.data;
 }
 
+test('exact cash settles the displayed total when tax and service have fractional cents', async ({ page }, testInfo) => {
+  test.skip(process.env.E2E_FINANCIAL_FIXTURES !== '1', 'Requires isolated CI financial fixtures.');
+  await login(page);
+  const registers = succeeded(await api(page, 'GET', '/registers'), 'list registers');
+  const register = registers.find((row) => row.code === 'E2E-ROUNDING');
+  expect(register).toBeTruthy();
+  const openSessions = succeeded(await api(page, 'GET', `/register-sessions?status=open&register_id=${register.id}`), 'list sessions');
+  const session = openSessions[0] || succeeded(await api(page, 'POST', '/register-sessions/open', {
+    register_id: register.id,
+    business_date: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    shift_name: 'CI Rounding', opening_float: '0.00',
+  }), 'open rounding session');
+  await page.goto('/pos');
+  await expect(page.locator('.pos-spaces-screen')).toBeVisible();
+  await page.locator('.pos-session-compact select').selectOption(String(session.id));
+  await page.getByRole('button', { name: 'Start Order First', exact: true }).click();
+  await page.getByPlaceholder('Search menu').fill('CI Rounding Test Item');
+  await page.locator('.order-item-card').filter({ hasText: 'CI Rounding Test Item' }).click();
+  await page.getByRole('dialog', { name: 'Configure menu item' }).getByRole('button', { name: 'Add to Order', exact: true }).click();
+  await expect(page.locator('.order-cart-panel').getByRole('button', { name: 'Pay ₱122.05', exact: true })).toBeVisible();
+  await page.locator('.order-primary-actions').getByRole('button', { name: 'Pay', exact: true }).click();
+  await page.getByRole('button', { name: 'Exact cash', exact: true }).click();
+  const paidResponse = page.waitForResponse((response) => /\/api\/orders\/\d+\/pay$/.test(response.url()) && response.request().method() === 'POST');
+  await page.locator('.payment-terminal-modal .pos-pay-button').click();
+  const response = await paidResponse;
+  expect(response.status()).toBe(200);
+  const order = await response.json();
+  expect(order.status).toBe('paid');
+  expect(Number(order.total_amount)).toBe(122.05);
+  expect(Number(order.paid_amount)).toBe(122.05);
+  expect(Number(order.balance_due)).toBe(0);
+  await expect(page.getByRole('dialog', { name: 'Sales invoice preview' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('rounding-exact-cash-paid.png'), fullPage: true });
+});
+
 test('authenticated POS sale, stale-cart block, cash replay, outbox and shift close stay consistent', async ({ page }, testInfo) => {
   // These fixtures exist only inside the isolated PostgreSQL pos_browser
   // database provisioned by production-equivalent CI.
