@@ -37,6 +37,7 @@ def main() -> None:
             (REGISTER_CODE, 'CI Financial Drawer'),
             ('E2E-VISUAL-D', 'CI Desktop Visual Drawer'),
             ('E2E-VISUAL-M', 'CI Mobile Visual Drawer'),
+            ('E2E-ROUNDING', 'CI Rounding Drawer'),
         )
         for register_code, register_name in register_names:
             register = db.query(Register).filter(Register.code == register_code).first()
@@ -60,6 +61,14 @@ def main() -> None:
                 is_active=True, is_available=True,
             )
             db.add(item)
+        if db.query(CatalogItem).filter(CatalogItem.sku_code == 'E2E-ROUNDING-10004').first() is None:
+            db.add(CatalogItem(
+                menu_item_name='CI Rounding Test Item', display_name='CI Rounding Test Item',
+                sku_code='E2E-ROUNDING-10004', category_name='CI Tests',
+                module_slug='restaurant', prep_station='kitchen',
+                price='100.04', tax_rate='0.12', service_charge_rate='0.10',
+                is_active=True, is_available=True,
+            ))
         db.commit()
         print(f'CI financial acceptance fixture ready: register={REGISTER_CODE}, sku={ITEM_SKU}')
 

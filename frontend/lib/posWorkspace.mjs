@@ -84,21 +84,48 @@ export function emptyPayment(total = '', accountId = '') {
   return { tender_type: 'cash', amount_applied: String(total || ''), amount_received: String(total || ''), reference_no: '', accounting_financial_account_id: String(accountId || ''), room_charge_service_type: 'room_service', room_charge_booking_date: todayISO(), room_charge_service_date: todayISO(), room_charge_room_number: '', room_charge_guest_label: '', room_charge_beds24_booking_id: '', room_charge_order_source: 'room_service', room_charge_note: '', room_charge_bill_to: '', room_charge_booking_snapshot_id: '', room_charge_picker_query: '' };
 }
 
-export function lineGross(line) { return num(line.price) * num(line.quantity); }
+function roundedRatio(value, divisor) {
+  const sign = value < 0n ? -1n : 1n;
+  return sign * ((value * sign + divisor / 2n) / divisor);
+}
+
+function scaledDecimal(value, places) {
+  // Decimal parsing avoids binary-float errors at half-cent boundaries.
+  const [coefficient, exponent = '0'] = String(num(value)).toLowerCase().split('e');
+  const negative = coefficient.startsWith('-');
+  const [whole, fraction = ''] = coefficient.replace(/^[+-]/, '').split('.');
+  const digits = BigInt(whole + fraction) * (negative ? -1n : 1n);
+  const shift = places + Number(exponent) - fraction.length;
+  return shift >= 0
+    ? digits * (10n ** BigInt(shift))
+    : roundedRatio(digits, 10n ** BigInt(-shift));
+}
+
+export function lineGross(line) {
+  return Number(roundedRatio(scaledDecimal(line.price, 2) * scaledDecimal(line.quantity, 4), 10_000n)) / 100;
+}
 export function calculateCartTotals(lines = []) {
+  const rateScale = 1_000_000n;
   const totals = lines.reduce((result, line) => {
-    const gross = lineGross(line);
-    const discount = Math.min(Math.max(num(line.discount_amount), 0), gross);
-    const net = Math.max(gross - discount, 0);
+    const gross = roundedRatio(scaledDecimal(line.price, 2) * scaledDecimal(line.quantity, 4), 10_000n);
+    const requestedDiscount = scaledDecimal(line.discount_amount, 2);
+    const discount = requestedDiscount < 0n ? 0n : requestedDiscount > gross ? gross : requestedDiscount;
+    const net = gross - discount;
     result.subtotal += gross;
     result.discount += discount;
-    result.tax += net * Math.max(num(line.tax_rate), 0);
-    result.serviceCharge += net * Math.max(num(line.service_charge_rate), 0);
+    result.tax += net * scaledDecimal(Math.max(num(line.tax_rate), 0), 6);
+    result.serviceCharge += net * scaledDecimal(Math.max(num(line.service_charge_rate), 0), 6);
     return result;
-  }, { subtotal: 0, discount: 0, tax: 0, serviceCharge: 0 });
-  for (const key of Object.keys(totals)) totals[key] = Math.round(totals[key] * 100) / 100;
-  totals.total = Math.round(Math.max(totals.subtotal - totals.discount + totals.tax + totals.serviceCharge, 0) * 100) / 100;
-  return totals;
+  }, { subtotal: 0n, discount: 0n, tax: 0n, serviceCharge: 0n });
+  // Match the server: round each line gross, accumulate unrounded tax/service,
+  // then round the grand total once. Display components round independently.
+  return {
+    subtotal: Number(totals.subtotal) / 100,
+    discount: Number(totals.discount) / 100,
+    tax: Number(roundedRatio(totals.tax, rateScale)) / 100,
+    serviceCharge: Number(roundedRatio(totals.serviceCharge, rateScale)) / 100,
+    total: Number(roundedRatio((totals.subtotal - totals.discount) * rateScale + totals.tax + totals.serviceCharge, rateScale)) / 100,
+  };
 }
 export function isMapVisualElement(item) { return item?.kind === 'element' || item?.type === 'element' || item?.is_visual === true; }
 
