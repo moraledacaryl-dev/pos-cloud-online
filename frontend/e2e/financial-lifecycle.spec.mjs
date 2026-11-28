@@ -56,7 +56,7 @@ test('exact cash settles the displayed total when tax and service have fractiona
   }), 'open rounding session');
   await page.goto('/pos');
   await expect(page.locator('.pos-spaces-screen')).toBeVisible();
-  await page.getByLabel('Session', { exact: true }).selectOption(String(session.id));
+  await page.locator('.pos-session-compact select').selectOption(String(session.id));
   await page.getByRole('button', { name: 'Start Order First', exact: true }).click();
   await page.getByPlaceholder('Search menu').fill('CI Rounding Test Item');
   await page.locator('.order-item-card').filter({ hasText: 'CI Rounding Test Item' }).click();
