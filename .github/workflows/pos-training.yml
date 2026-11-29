@@ -67,7 +67,20 @@ jobs:
         with: {python-version: '3.12'}
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with: {node-version: '24'}
-      - run: pip install -r backend/requirements.lock
+      - name: Install platform-compatible pinned runtime
+        shell: python
+        run: |
+          from pathlib import Path
+          import os,re,subprocess,sys
+          # The native API explicitly uses asyncio, rather than the optional Unix loop.
+          source=Path('backend/requirements.lock').read_text().replace('uvicorn[standard]==','uvicorn==')
+          source,count=re.subn(r'(?m)^(uvloop==[^\s]+) ', r"\1 ; sys_platform != 'win32' and sys_platform != 'darwin' ", source)
+          assert count==1, 'Review the platform-specific runtime lock.'
+          lock=Path('backend/training-runtime.lock')
+          lock.write_text(source)
+          if os.name=='nt':
+              subprocess.run([sys.executable,'-m','pip','install','colorama==0.4.6'],check=True)
+          subprocess.run([sys.executable,'-m','pip','install','-r',str(lock)],check=True)
       - run: pip install tzdata==2026.6 pyinstaller==6.16.0
       - run: npm ci
         working-directory: frontend

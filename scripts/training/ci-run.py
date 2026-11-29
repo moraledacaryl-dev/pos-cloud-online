@@ -152,6 +152,12 @@ try:
     (output / "TRAINING-VERIFICATION.json").write_text(
         json.dumps(proof, indent=2) + "\n"
     )
+except BaseException:
+    log.flush()
+    for output in [work / "launcher.log", data / "launcher-error.log", *sorted((data / "logs").glob("*.log"))]:
+        if output.exists():
+            print(str(output) + "\n" + output.read_text(encoding="utf-8", errors="replace")[-16000:])
+    raise
 finally:
     stop(child)
     log.close()
