@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 async function enrol(page,role='cashier') {
@@ -25,6 +26,8 @@ test('course is readable, keyboard usable and role scoped',async({page},info)=>{
  const dialog=page.getByRole('dialog',{name:'Lesson overview'});await expect(dialog).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Start independent task',exact:true})).toBeDisabled();
  await page.keyboard.press('Escape');await expect(dialog).not.toBeVisible();
+ const saved=page.waitForEvent('download');await page.getByRole('button',{name:'Save my progress report',exact:true}).click();const report=await saved;
+ expect(report.suggestedFilename()).toBe('POS-training-progress.txt');const text=await readFile(await report.path(),'utf8');expect(text).toContain('0 of 27 tasks and checks completed');expect(text).toContain('Take an exact cash payment');expect(text).not.toContain('Void an unpaid order');
 });
 test('a real exact-cash sale is required before the task passes',async({page},info)=>{
  await enrol(page);await start(page,'Take an exact cash payment');const coach=page.getByRole('complementary',{name:'Practice instructions'});
