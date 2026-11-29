@@ -1,4 +1,5 @@
 'use client';
+import usePracticeWorkspace from '../../components/training/usePracticeWorkspace';
 
 import { useEffect, useMemo, useState } from 'react';
 import { closeRegisterSession, fetchRegisterSessions, fetchRegisters, openRegisterSession, reopenRegisterSession } from '../../lib/api';
@@ -15,7 +16,7 @@ function money(value) {
   return `₱${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-const DENOMS = [1000, 500, 200, 100, 50, 20, 10, 5, 1];
+const DENOMS = [1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.25, 0.10, 0.05, 0.01];
 
 export default function SessionsPage() {
   const [registers, setRegisters] = useState([]);
@@ -23,6 +24,8 @@ export default function SessionsPage() {
   const [filters, setFilters] = useState({ status: 'all', q: '', showArchived: true });
   const [form, setForm] = useState({ register_id: '', business_date: todayISO(), shift_name: 'AM', opening_float: '0', opening_note: '' });
   const [closeForm, setCloseForm] = useState({});
+  usePracticeWorkspace({ form, closeForm }, { form: setForm, closeForm: setCloseForm });
+
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [reopenSessionId, setReopenSessionId] = useState(null);
@@ -96,8 +99,8 @@ export default function SessionsPage() {
   function updateDenom(sessionId, label, qty) {
     setCloseForm((prev) => {
       const state = prev[sessionId] || { denomination_lines: [] };
-      const lines = (state.denomination_lines || []).map((row) => row.line_label === label ? { ...row, amount: Number(label) * Number(qty || 0), notes: `qty=${qty || 0}` } : row);
-      const total = lines.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+      const lines = (state.denomination_lines || []).map((row) => row.line_label === label ? { ...row, amount: Math.round(Number(label) * 100) * Number(qty || 0) / 100, notes: `qty=${qty || 0}` } : row);
+      const total = lines.reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0) / 100;
       return { ...prev, [sessionId]: { ...state, denomination_lines: lines, closing_actual_cash: total } };
     });
   }
@@ -218,7 +221,7 @@ export default function SessionsPage() {
               </div>
               <section className="close-session-step">
                 <div className="step-heading"><span>1</span><div><strong>Count drawer cash</strong><small>Enter quantities, not note values.</small></div></div>
-                <div className="cash-denom-grid">{DENOMS.map((amount) => <label key={amount} className="field cash-denom-field"><span>{money(amount)}</span><input type="number" min="0" inputMode="numeric" placeholder="0" onChange={(e) => updateDenom(selectedCloseSession.id, String(amount), e.target.value)} /></label>)}</div>
+                <div className="cash-denom-grid">{DENOMS.map((amount) => <label key={amount} className="field cash-denom-field"><span>{money(amount)}</span><input type="number" min="0" step="1" inputMode="numeric" placeholder="0" value={Math.round(Number(selectedCloseState.denomination_lines?.find(row => row.line_label === String(amount))?.amount || 0) * 100) / Math.round(amount * 100) || ''} onChange={(e) => updateDenom(selectedCloseSession.id, String(amount), e.target.value)} /></label>)}</div>
                 <label className="field">Close mode<select aria-label={`Close mode for ${selectedCloseSession.session_code}`} value={selectedCloseState.close_mode || 'verified'} onChange={(e) => setCloseForm((prev) => ({ ...prev, [selectedCloseSession.id]: { ...prev[selectedCloseSession.id], close_mode: e.target.value, blind_close: e.target.value === 'blind' } }))}><option value="verified">Verified close</option><option value="blind">Blind close</option></select></label>
               </section>
               <section className="close-session-step">

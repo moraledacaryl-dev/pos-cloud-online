@@ -46,3 +46,6 @@ dist/
 build/
 .turbo/
 .cache/
+
+training-report/
+training-test-results/

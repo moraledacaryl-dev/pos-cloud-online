@@ -1,0 +1,520 @@
+"""Independent training entry point, participant databases and assessment boundary."""
+
+import asyncio
+import hashlib
+import json
+import os
+import random
+import secrets
+import sqlite3
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from training.curriculum import BY_ID, LESSONS, MODULES, ROLES, SOURCE, VERSION
+from training.safety import configure, install_network_guard
+from training.store import Store, hash_pin, valid_pin
+
+COOKIE = "pos_training_person"
+ATTEMPT_COOKIE = "pos_training_attempt"
+ORIGINS = {"http://127.0.0.1:3430", "http://localhost:3430"}
+ACCOUNTS = [
+    dict(id=1, name="Practice Café Drawer", code="PRACTICE-CASH", account_type="cash"),
+    dict(id=2, name="Practice GCash", code="PRACTICE-GCASH", account_type="gcash"),
+    dict(id=3, name="Practice Safe", code="PRACTICE-SAFE", account_type="safe"),
+]
+
+
+def create_app(root: Path, guard_network=True):
+    root = configure(root)
+    if guard_network:
+        install_network_guard()
+    from app.api import api_router
+    from app.api.deps import get_current_user, require_permissions
+    from app.db.database import get_db
+    from app.models.entities import User
+    from training.scenarios import engine_for, prepare, values, verify
+
+    store = Store(root)
+    app = FastAPI(title="Hidden Oasis POS Training", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.store = store
+
+    def identity(request):
+        learner = store.identify(request.cookies.get(COOKIE, ""))
+        if not learner:
+            raise HTTPException(401, "Return to Training and sign in to your practice profile.")
+        return learner
+
+    def attempt_for(request, write=False):
+        learner = identity(request)
+        attempt = store.attempt(learner)
+        if not attempt or attempt["version"] != VERSION:
+            raise HTTPException(409, "Choose a current lesson from your course.")
+        supplied = request.headers.get("x-pos-training-attempt")
+        if (write or supplied) and supplied != attempt["id"]:
+            raise HTTPException(409, "This practice changed in another tab. Return to your course to continue.")
+        return learner, attempt
+
+    def sandbox(request: Request):
+        _, attempt = attempt_for(request)
+        path = root / ("attempt-" + attempt["id"] + ".sqlite")
+        if path.is_symlink() or not path.is_file():
+            raise HTTPException(409, "The practice file is unavailable. Keep your history and ask your trainer for help.")
+        engine = engine_for(path)
+        try:
+            with Session(engine) as db:
+                yield db
+        finally:
+            engine.dispose()
+
+    def actor(request: Request, db: Session = Depends(get_db)):
+        _, attempt = attempt_for(request)
+        user = db.get(User, attempt["fixture"]["actor"])
+        if not user:
+            raise HTTPException(409, "This practice account is unavailable. Ask your trainer for help.")
+        return user
+
+    app.dependency_overrides[get_db] = sandbox
+    app.dependency_overrides[get_current_user] = actor
+
+    def set_identity(response, learner_id):
+        response.set_cookie(COOKIE, store.token(learner_id), httponly=True, samesite="strict", max_age=180 * 86400)
+
+    def public_attempt(attempt):
+        if not attempt:
+            return None
+        lesson = BY_ID[attempt["lesson"]]
+        fixture = attempt["fixture"]
+        rng = random.Random(attempt["id"])
+        choices = [lesson["correct"], *lesson["wrong"]]
+        rng.shuffle(choices)
+
+        def choice_key(text):
+            return hashlib.sha256((attempt["id"] + text).encode()).hexdigest()[:24]
+
+        return dict(
+            id=attempt["id"],
+            lesson=lesson["id"],
+            title=lesson["title"],
+            module=lesson["module"],
+            kind=lesson["kind"],
+            mode=attempt["mode"],
+            status=attempt["status"],
+            step=attempt["step"],
+            hints=attempt["hints"],
+            note=attempt["note"],
+            answer=attempt["answer"],
+            task=lesson["task"].format(**fixture),
+            route=lesson["route"],
+            steps=[s.format(**fixture) for s in lesson["steps"]] if attempt["mode"] in {"guided", "review"} or attempt["hints"] else [],
+            rule=lesson["rule"],
+            problem=lesson["problem"] if attempt["mode"] != "independent" or attempt["hints"] else "",
+            question=lesson["question"],
+            choices=[dict(id=choice_key(s), text=s) for s in choices],
+            result=attempt["result"],
+        )
+
+    def report(learner):
+        history = store.history(learner["id"])
+        assigned = [row for row in LESSONS if learner["role"] in row["roles"]]
+        passed = {
+            h["lesson"]
+            for h in history
+            if h["version"] == VERSION
+            and h["status"] == "passed"
+            and ((h["mode"] == "independent" and h["hints"] == 0) or (h["mode"] == "review" and BY_ID[h["lesson"]]["kind"] == "read"))
+        }
+        complete = all(row["id"] in passed for row in assigned)
+        reviews = store.all(
+            "SELECT decision,note,reviewer,created_at FROM reviews WHERE learner_id=? AND version=? ORDER BY id DESC",
+            (learner["id"], VERSION),
+        )
+        return dict(
+            learner=learner,
+            history=history,
+            completed=sorted(passed),
+            total=len(assigned),
+            course_complete=complete,
+            reviews=reviews,
+            status="Trainer signed off"
+            if complete and reviews and reviews[0]["decision"] == "approved"
+            else "Ready for trainer review"
+            if complete
+            else "In progress",
+            version=VERSION,
+        )
+
+    @app.middleware("http")
+    async def boundary(request, call_next):
+        path = request.url.path
+        method = request.method
+
+        def reject(code, detail):
+            return JSONResponse(status_code=code, content={"detail": detail}, headers={"Cache-Control": "no-store"})
+
+        if request.headers.get("host", "").split(":")[0] not in {"127.0.0.1", "localhost", "testserver"}:
+            return reject(403, "Open the local POS Training window.")
+        if method not in {"GET", "HEAD", "OPTIONS"}:
+            if request.headers.get("origin") not in ORIGINS | {None} or request.headers.get("x-requested-with") != "HiddenOasisPOSTraining":
+                return reject(403, "Save practice work from the POS Training window.")
+        is_business = path.startswith("/api/") and not path.startswith("/api/training/")
+        if is_business:
+            try:
+                learner, attempt = attempt_for(request, method not in {"GET", "HEAD"})
+            except HTTPException as exc:
+                return reject(exc.status_code, exc.detail)
+            # Source identity/login, live delivery, imports and setup are not employee practice actions.
+            blocked = (
+                "/api/integrations",
+                "/api/seed",
+                "/api/auth/login",
+                "/api/auth/bootstrap",
+                "/api/auth/refresh",
+                "/api/auth/users",
+                "/api/registers/accounting-accounts/",
+                "/api/sync/run",
+                "/api/sync/retry",
+                "/api/sync/room-charge-bookings",
+                "/api/recipes/upload",
+            )
+            if path.startswith(blocked):
+                return reject(403, "This action belongs to the live setup or delivery process. Return to your assigned task.")
+            if method not in {"GET", "HEAD"}:
+                if attempt["status"] != "active" and path != "/api/kitchen/stream-ticket":
+                    return reject(409, "This attempt is preserved. Start a new practice to make further changes.")
+                from training.policy import allowed_change
+
+                if not allowed_change(path, method, BY_ID[attempt["lesson"]], attempt["fixture"]):
+                    return reject(403, "This change is outside the current practice. Your saved work was kept.")
+        try:
+            response = await call_next(request)
+        except HTTPException as exc:
+            response = reject(exc.status_code, exc.detail)
+        if is_business:
+            store.execute(
+                "INSERT INTO events(attempt,path,method,status) VALUES (?,?,?,?)", (attempt["id"], path, method, response.status_code)
+            )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-POS-Environment"] = "isolated-training"
+        return response
+
+    class Enrol(BaseModel):
+        name: str = Field(min_length=1, max_length=60)
+        role: str
+        pin: str = Field(min_length=6, max_length=64)
+
+    class SignIn(BaseModel):
+        name: str = Field(min_length=1, max_length=60)
+        pin: str = Field(min_length=6, max_length=64)
+
+    @app.get("/api/training/catalogue")
+    def catalogue():
+        public = [{k: v for k, v in row.items() if k not in {"correct", "wrong", "steps", "task"}} for row in LESSONS]
+        return dict(
+            environment="isolated-training",
+            instance=os.environ.get("POS_TRAINING_LAUNCH_NONCE", ""),
+            version=VERSION,
+            roles=ROLES,
+            modules=MODULES,
+            lessons=public,
+            source=SOURCE,
+        )
+
+    @app.post("/api/training/enrol")
+    def enrol(payload: Enrol, response: Response):
+        if payload.role not in ROLES or not payload.name.strip():
+            raise HTTPException(422, "Enter a practice name and choose your duty.")
+        id = str(uuid.uuid4())
+        try:
+            store.execute(
+                "INSERT INTO learners(id,name,role,pin) VALUES (?,?,?,?)", (id, payload.name.strip(), payload.role, hash_pin(payload.pin))
+            )
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "That practice name is already in use. Choose Continue or use another name.")
+        set_identity(response, id)
+        return store.learner(id)
+
+    @app.post("/api/training/sign-in")
+    def sign_in(payload: SignIn, request: Request, response: Response):
+        # A device-local limiter also covers incorrect names without disclosing the roster.
+        from app.core.rate_limit import _enforce_memory_limit
+
+        _enforce_memory_limit("training-sign-in", 10, 60)
+        learner = store.one("SELECT * FROM learners WHERE lower(name)=lower(?)", (payload.name.strip(),))
+        if not learner or not valid_pin(payload.pin, learner["pin"]):
+            raise HTTPException(401, "The practice name or passcode did not match. Check both, or ask your trainer for help.")
+        set_identity(response, learner["id"])
+        return store.learner(learner["id"])
+
+    @app.post("/api/training/sign-out")
+    def sign_out(request: Request, response: Response):
+        raw = request.cookies.get(COOKIE, "")
+        store.execute("DELETE FROM sessions WHERE token=?", (hashlib.sha256(raw.encode()).hexdigest(),))
+        response.delete_cookie(COOKIE)
+        response.delete_cookie(ATTEMPT_COOKIE)
+        return {"ok": True}
+
+    @app.get("/api/training/me")
+    def me(request: Request):
+        learner = identity(request)
+        return {**report(learner), "attempt": public_attempt(store.attempt(learner))}
+
+    class Workspace(BaseModel):
+        route: str = Field(max_length=80)
+        state: dict
+
+    @app.get("/api/training/workspace")
+    def workspace_read(request: Request, route: str):
+        _, attempt = attempt_for(request)
+        saved = json.loads(attempt.get("workspace") or "{}")
+        return {"state": saved.get(route, {})}
+
+    @app.post("/api/training/workspace")
+    def workspace_write(payload: Workspace, request: Request):
+        _, attempt = attempt_for(request, True)
+        if attempt["status"] != "active":
+            raise HTTPException(409, "This completed attempt is preserved.")
+        if payload.route not in {"/pos", "/sessions", "/cash-movements"} or len(json.dumps(payload.state)) > 50000:
+            raise HTTPException(422, "Keep this practice form within the supported size.")
+        saved = json.loads(attempt.get("workspace") or "{}")
+        saved[payload.route] = payload.state
+        store.execute("UPDATE attempts SET workspace=? WHERE id=?", (json.dumps(saved), attempt["id"]))
+        return {"ok": True}
+
+    class Start(BaseModel):
+        lesson: str
+        mode: str
+
+    @app.post("/api/training/start")
+    def start(payload: Start, request: Request, response: Response):
+        learner = identity(request)
+        lesson = BY_ID.get(payload.lesson)
+        if not lesson or learner["role"] not in lesson["roles"]:
+            raise HTTPException(403, "Choose a lesson assigned to your duty.")
+        if payload.mode not in ({"review"} if lesson["kind"] == "read" else {"guided", "assisted", "independent"}):
+            raise HTTPException(422, "Choose a practice stage.")
+        history = store.history(learner["id"])
+        passed = {h["mode"] for h in history if h["lesson"] == lesson["id"] and h["version"] == VERSION and h["status"] == "passed"}
+        if payload.mode == "assisted" and "guided" not in passed or payload.mode == "independent" and not {"guided", "assisted"} <= passed:
+            raise HTTPException(409, "Complete guided practice, then practice with help available.")
+        if lesson["module"] == "J":
+            completed = set(report(learner)["completed"])
+            required = {row["id"] for row in LESSONS if learner["role"] in row["roles"] and row["module"] != "J"}
+            if not required <= completed:
+                raise HTTPException(409, "Complete your assigned independent tasks before the final shift.")
+        id = str(uuid.uuid4())
+        fixture = values(id, payload.mode)
+        path = root / ("attempt-" + id + ".sqlite")
+        try:
+            fixture = prepare(path, lesson, fixture, learner["role"])
+            with store.connect() as db:
+                db.execute("UPDATE attempts SET status='paused' WHERE id=? AND status='active'", (learner["current_attempt"],))
+                db.execute(
+                    "INSERT INTO attempts(id,learner_id,lesson,mode,version,fixture) VALUES (?,?,?,?,?,?)",
+                    (id, learner["id"], lesson["id"], payload.mode, VERSION, json.dumps(fixture)),
+                )
+                db.execute("UPDATE learners SET current_attempt=? WHERE id=?", (id, learner["id"]))
+        except Exception:
+            # Failed fixture creation never replaces the learner's existing attempt.
+            raise
+        response.set_cookie(ATTEMPT_COOKIE, id, samesite="strict")
+        return public_attempt(store.attempt(store.learner(learner["id"])))
+
+    class Draft(BaseModel):
+        step: int = Field(default=0, ge=0, le=100)
+        note: str = Field(default="", max_length=2000)
+        answer: str = Field(default="", max_length=100)
+
+    @app.post("/api/training/draft")
+    def draft(payload: Draft, request: Request):
+        _, attempt = attempt_for(request, True)
+        if attempt["status"] != "active":
+            raise HTTPException(409, "This attempt is preserved. Start another practice to change it.")
+        store.execute("UPDATE attempts SET step=?,note=?,answer=? WHERE id=?", (payload.step, payload.note, payload.answer, attempt["id"]))
+        return {"ok": True}
+
+    @app.post("/api/training/hint")
+    def hint(request: Request):
+        learner, attempt = attempt_for(request, True)
+        if attempt["status"] != "active":
+            raise HTTPException(409, "This attempt is already preserved.")
+        store.execute("UPDATE attempts SET hints=hints+1 WHERE id=?", (attempt["id"],))
+        return public_attempt(store.attempt(learner))
+
+    @app.post("/api/training/check")
+    def check(request: Request):
+        learner, attempt = attempt_for(request, True)
+        if attempt["status"] != "active":
+            return public_attempt(attempt)
+        lesson = BY_ID[attempt["lesson"]]
+        engine = engine_for(root / ("attempt-" + attempt["id"] + ".sqlite"))
+        try:
+            with Session(engine) as db:
+                checks = verify(db, lesson, attempt["fixture"], store.all("SELECT * FROM events WHERE attempt=?", (attempt["id"],)))
+        finally:
+            engine.dispose()
+        correct = hashlib.sha256((attempt["id"] + lesson["correct"]).encode()).hexdigest()[:24]
+        checks.append(
+            dict(passed=secrets.compare_digest(attempt["answer"], correct), message="Check the decision question before finishing.")
+        )
+        passed = all(c["passed"] for c in checks)
+        state = "passed_with_help" if passed and attempt["mode"] == "independent" and attempt["hints"] else "passed" if passed else "active"
+        result = dict(
+            passed=passed,
+            checks=checks,
+            feedback=lesson["rule"] if passed else "Review the points below, make the change, then check again.",
+        )
+        store.execute(
+            "UPDATE attempts SET status=?,result=?,checks=checks+1,finished_at=? WHERE id=?",
+            (state, json.dumps(result), datetime.now(timezone.utc).isoformat() if passed else None, attempt["id"]),
+        )
+        return public_attempt(store.attempt(learner))
+
+    class Resume(BaseModel):
+        id: str
+
+    @app.post("/api/training/resume")
+    def resume(payload: Resume, request: Request, response: Response):
+        learner = identity(request)
+        previous = store.one("SELECT * FROM attempts WHERE id=? AND learner_id=?", (payload.id, learner["id"]))
+        if not previous or previous["version"] != VERSION:
+            raise HTTPException(404, "Choose a current saved attempt from your history.")
+        with store.connect() as db:
+            db.execute("UPDATE attempts SET status='paused' WHERE id=? AND status='active'", (learner["current_attempt"],))
+            db.execute("UPDATE attempts SET status='active' WHERE id=? AND status='paused'", (previous["id"],))
+            db.execute("UPDATE learners SET current_attempt=? WHERE id=?", (previous["id"], learner["id"]))
+        response.set_cookie(ATTEMPT_COOKIE, previous["id"], samesite="strict")
+        return public_attempt(store.attempt(store.learner(learner["id"])))
+
+    @app.get("/api/training/report")
+    def learner_report(request: Request):
+        return report(identity(request))
+
+    def trainer(request):
+        if not secrets.compare_digest(request.headers.get("x-training-trainer", ""), (root / "trainer-key").read_text().strip()):
+            raise HTTPException(403, "Enter the trainer access key from the training folder.")
+
+    @app.get("/api/training/trainer")
+    def trainer_report(request: Request):
+        trainer(request)
+        return [report(store.learner(row["id"])) for row in store.all("SELECT id FROM learners ORDER BY name")]
+
+    class Review(BaseModel):
+        learner: str
+        decision: str
+        note: str = Field(min_length=1, max_length=2000)
+        reviewer: str = Field(min_length=1, max_length=80)
+
+    @app.post("/api/training/review")
+    def review(payload: Review, request: Request):
+        trainer(request)
+        learner = store.learner(payload.learner)
+        if not learner or payload.decision not in {"approved", "practise_again"}:
+            raise HTTPException(422, "Choose a learner and a review result.")
+        if payload.decision == "approved" and not report(learner)["course_complete"]:
+            raise HTTPException(409, "Complete the assigned independent work before signing off the course.")
+        store.execute(
+            "INSERT INTO reviews(learner_id,decision,note,reviewer,version) VALUES (?,?,?,?,?)",
+            (learner["id"], payload.decision, payload.note, payload.reviewer, VERSION),
+        )
+        return report(learner)
+
+    @app.get("/api/training/evidence/{id}")
+    def evidence(id: str, request: Request):
+        trainer(request)
+        attempt = store.one("SELECT * FROM attempts WHERE id=?", (id,))
+        if not attempt:
+            raise HTTPException(404, "This practice record was not found.")
+        from app.services.pos_service import list_cash_movements, list_orders, list_register_sessions
+
+        engine = engine_for(root / ("attempt-" + attempt["id"] + ".sqlite"))
+        try:
+            with Session(engine) as db:
+                records = dict(orders=list_orders(db), sessions=list_register_sessions(db), cash_movements=list_cash_movements(db))
+        finally:
+            engine.dispose()
+        return dict(lesson=BY_ID[attempt["lesson"]]["title"], records=records)
+
+    class ResetPasscode(BaseModel):
+        learner: str
+        passcode: str = Field(min_length=6, max_length=64)
+
+    @app.post("/api/training/reset-passcode")
+    def reset_passcode(payload: ResetPasscode, request: Request):
+        trainer(request)
+        if not store.learner(payload.learner):
+            raise HTTPException(404, "This practice profile was not found.")
+        with store.connect() as db:
+            db.execute("UPDATE learners SET pin=? WHERE id=?", (hash_pin(payload.passcode), payload.learner))
+            db.execute("DELETE FROM sessions WHERE learner_id=?", (payload.learner,))
+        return {"ok": True}
+
+    @app.get("/api/registers/accounting-accounts")
+    def accounts(user=Depends(require_permissions("registers.manage"))):
+        return ACCOUNTS
+
+    @app.get("/api/sync/status")
+    def status(request: Request):
+        attempt_for(request)
+        return dict(
+            ok=True,
+            status="healthy",
+            environment="training",
+            training_fixture=True,
+            sales_ready=True,
+            integrations_ready=True,
+            reasons=[],
+            database={"ok": True, "migration": {"requires_upgrade": False}, "training_fixture": True},
+            accounting_api={"ok": True, "reachable": True, "training_fixture": True},
+            outbox={"pending": 0, "failed": 0, "blocked": 0, "attention_required": 0},
+            sync_worker={"is_stale": False, "training_fixture": True},
+        )
+
+    stream_tickets = {}
+
+    class PracticeStream(BaseModel):
+        station: str | None = Field(default=None, max_length=64)
+        device_id: str | None = Field(default=None, max_length=128)
+
+    @app.post("/api/kitchen/stream-ticket")
+    def kitchen_stream(payload: PracticeStream, request: Request, user=Depends(require_permissions("kitchen.view"))):
+        learner, attempt = attempt_for(request)
+        now = time.monotonic()
+        for key in [key for key, value in stream_tickets.items() if value["expires"] < now]:
+            stream_tickets.pop(key, None)
+        ticket = secrets.token_urlsafe(32)
+        stream_tickets[ticket] = dict(learner=learner["id"], attempt=attempt["id"], station=payload.station or "", expires=now + 30)
+        return {"ticket": ticket, "expires_in_seconds": 30}
+
+    @app.get("/api/kitchen/stream")
+    async def practice_stream(request: Request, ticket: str, station: str = ""):
+        learner, attempt = attempt_for(request)
+        grant = stream_tickets.pop(ticket, None)
+        if (
+            not grant
+            or grant["expires"] < time.monotonic()
+            or grant["learner"] != learner["id"]
+            or grant["attempt"] != attempt["id"]
+            or grant["station"] != station
+        ):
+            raise HTTPException(401, "This practice connection expired. Reopen the station view.")
+
+        async def frames():
+            yield 'event: hello\ndata: {"training":true}\n\n'
+            for _ in range(9):
+                await asyncio.sleep(2)
+                if await request.is_disconnected():
+                    return
+                yield 'event: ticket_updated\ndata: {"training":true}\n\n'
+            yield "event: stream_expiring\ndata: {}\n\n"
+
+        return StreamingResponse(frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-store"})
+
+    app.include_router(api_router, prefix="/api")
+    return app

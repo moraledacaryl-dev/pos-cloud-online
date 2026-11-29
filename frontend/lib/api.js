@@ -1,3 +1,4 @@
+import { ENABLED as POS_TRAINING, attemptId as trainingAttemptId } from '../components/training/api.js';
 import { createInFlightMutationRegistry, mutationRequestKey } from './requestGuards.mjs';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || '/api').replace(/\/+$/, '');
@@ -49,6 +50,10 @@ function isMutation(init = {}) {
 
 async function rawRequest(path, init = {}) {
   const headers = { ...(init.headers || {}) };
+  if (POS_TRAINING) {
+    headers['X-Requested-With'] = 'HiddenOasisPOSTraining';
+    headers['X-POS-Training-Attempt'] = trainingAttemptId();
+  }
   if (isMutation(init)) {
     const csrf = readCookie('pos_csrf');
     if (csrf) headers['X-CSRF-Token'] = csrf;

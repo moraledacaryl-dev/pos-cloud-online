@@ -1,0 +1,18 @@
+HIDDEN OASIS POS TRAINING
+
+Mac: extract the ZIP for your Mac, then open Hidden Oasis POS Training.
+Windows: extract the whole ZIP, then open Hidden Oasis POS Training.exe.
+
+Choose “This is my first visit” to create your practice profile.
+Use the duty assigned by your trainer. Keep your practice name and passcode.
+Choose “Continue” on later visits.
+
+Work through each lesson: learn the task, practise, then try it independently.
+You can stop and return to saved work. Use the same computer and profile.
+Ask your trainer to review your course before you begin live duty.
+
+Use the fictional guests and orders in the tasks.
+Keep real guest details, live passwords and real payments out of this app.
+
+If your computer blocks the app, ask your trainer for help.
+Trainer instructions are in TRAINER.md.

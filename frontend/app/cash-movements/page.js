@@ -1,4 +1,5 @@
 'use client';
+import usePracticeWorkspace from '../../components/training/usePracticeWorkspace';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createCashMovement, fetchAccountingAccounts, fetchCashMovements, fetchRegisterSessions, fetchRegisters } from '../../lib/api';
@@ -26,6 +27,8 @@ export default function CashMovementsPage() {
   const [accounts, setAccounts] = useState([]);
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState({ register_session_id: '', direction: 'out', movement_type: 'paid_out', category: '', amount: '', note: '', reference_no: '', accounting_financial_account_id: '', to_accounting_financial_account_id: '', destination_register_id: '', requires_approval: false });
+  usePracticeWorkspace({ form }, { form: setForm });
+
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);

@@ -6,8 +6,7 @@ import './hidden-oasis-theme.css';
 import './final-polish.css';
 import './pos-identity.css';
 import { connection } from 'next/server';
-import AppShell from '../components/AppShell';
-import { CurrentUserProvider } from '../lib/useCurrentUser';
+import TrainingFrame from '../components/training/TrainingFrame';
 
 export const metadata = { title: 'POS Cloud' };
 
@@ -17,9 +16,7 @@ export default async function RootLayout({ children }) {
   return (
     <html lang="en">
       <body>
-        <CurrentUserProvider>
-          <AppShell>{children}</AppShell>
-        </CurrentUserProvider>
+        <TrainingFrame>{children}</TrainingFrame>
       </body>
     </html>
   );
