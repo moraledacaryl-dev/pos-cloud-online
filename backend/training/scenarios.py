@@ -219,6 +219,13 @@ def prepare(path, lesson, fixture, role):
         fixture["count"] = str(Decimal(fixture["float"]) + Decimal(fixture["total"]))
         if kind == "variance":
             fixture["count"] = str(Decimal(fixture["count"]) - Decimal("20"))
+        remainder = int(Decimal(fixture["count"]) * 100)
+        pieces = []
+        for cents in (100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 100, 25, 10, 5, 1):
+            quantity, remainder = divmod(remainder, cents)
+            if quantity:
+                pieces.append(f"{quantity} × ₱{Decimal(cents) / 100:.2f}")
+        fixture["denominations"] = "; ".join(pieces)
         db.add(
             InHouseBookingSnapshot(
                 stay_date=fixture["date"],
@@ -412,7 +419,7 @@ def verify(db, lesson, fixture, events):
         check(
             len(refunds) == 1
             and refunds[0].refunded_amount == (Decimal(fixture["partial_refund"]) if kind == "partialrefund" else order.total_amount),
-            "Keep one full refund linked to the original paid sale.",
+            "Save one refund for the assigned amount, linked to the original paid sale.",
         )
     elif kind in {"paidin", "paidout", "drop"}:
         movement = {"paidin": "paid_in", "paidout": "paid_out", "drop": "safe_drop"}[kind]

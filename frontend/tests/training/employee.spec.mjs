@@ -101,3 +101,22 @@ test('partial readiness uses Start and Partial and retains the kitchen instructi
  await expect(coach.getByRole('heading',{name:'Task passed',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('kitchen-partial-task-passed.png'),fullPage:true});
 });
+test('cash close accepts centavos, keeps denomination entries and saves the counted amount',async({page},info)=>{
+ await enrol(page);await start(page,'Count and close the drawer');
+ const sessions=await business(page,'/register-sessions');const counted=Number(sessions[0].closing_expected_cash);
+ await page.getByRole('button',{name:'Count & close',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Close register session',exact:true});
+ await dialog.getByLabel('₱0.01',{exact:true}).fill('1');
+ await expect(dialog.locator('.cashier-display-card').filter({hasText:'Counted'})).toContainText('₱0.01');
+ await dialog.getByRole('button',{name:'Close session dialog'}).click();await page.getByRole('button',{name:'Count & close',exact:true}).click();
+ await expect(dialog.getByLabel('₱0.01',{exact:true})).toHaveValue('1');
+ await dialog.getByLabel('₱1.00',{exact:true}).fill(String(Math.floor(counted)));
+ await dialog.getByLabel('₱0.01',{exact:true}).fill(String(Math.round(counted*100)%100));
+ await dialog.getByLabel('Sign-off name',{exact:true}).fill('Practice cashier');await dialog.getByLabel('Sign-off role',{exact:true}).fill('Cashier');
+ await dialog.getByRole('button',{name:'Close Session',exact:true}).click();await expect(dialog).not.toBeVisible();
+ const coach=page.getByRole('complementary',{name:'Practice instructions'});
+ await coach.getByRole('radio',{name:'No. Keep each tender separate.',exact:true}).check();await coach.getByRole('button',{name:'Check my work',exact:true}).click();
+ await expect(coach.getByRole('heading',{name:'Task passed',exact:true})).toBeVisible();
+ const closed=(await business(page,'/register-sessions'))[0];expect(closed.status).toBe('closed');expect(Number(closed.closing_actual_cash)).toBe(counted);
+ await page.screenshot({path:info.outputPath('cash-close-task-passed.png'),fullPage:true});
+});

@@ -609,7 +609,7 @@ lesson(
     "Close the assigned shift. Physical cash is ₱{count}; enter that amount and sign off as Practice cashier.",
     [
         "Open the assigned session and choose Count & close.",
-        "Count the cash and enter {count}.",
+        "Enter quantities beside each denomination: {denominations}. Check Counted is ₱{count}.",
         "Review sales, drops, paid outs and unresolved orders.",
         "Enter sign-off name Practice cashier and your role.",
         "Close the session and review the close packet.",
@@ -630,7 +630,7 @@ lesson(
     "The counted drawer cash is ₱{count}, which differs from expected cash. Count again, keep the actual amount and note Recounted; supervisor informed.",
     [
         "Review the assigned session.",
-        "Enter physical cash {count}.",
+        "Choose Count & close. Enter quantities beside each denomination: {denominations}. Check Counted is ₱{count}.",
         "Read the variance.",
         "Enter variance note Recounted; supervisor informed.",
         "Add sign-off details and close after the required review.",
@@ -767,7 +767,7 @@ lesson(
         "Record the assigned order and table.",
         "Collect exact cash and verify Paid.",
         "Check the drawer total and any unfinished work.",
-        "Count and close with sign-off details.",
+        "Open Register Sessions → Count & close. Enter quantities by denomination: {denominations}; check Counted is ₱{count} and add sign-off details.",
     ],
     "Complete the records in order. Your trainer reviews the work before assigning live duty.",
     "If something is wrong, keep the evidence and explain it to the trainer.",
