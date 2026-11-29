@@ -152,6 +152,8 @@ export default function PosPage() {
   const searchRef = useRef(null);
   const toolsMenuRef = useRef(null);
 
+  usePracticeWorkspace({ cart, guestName, tableLabel, activeArea, terminalScreen, orderType, seatCount, note, payments, currentOrderId, currentOrderNo, sessionId, openSessionForm }, { cart: setCart, guestName: setGuestName, tableLabel: setTableLabel, activeArea: setActiveArea, terminalScreen: setTerminalScreen, orderType: setOrderType, seatCount: setSeatCount, note: setNote, payments: setPayments, currentOrderId: setCurrentOrderId, currentOrderNo: setCurrentOrderNo, sessionId: setSessionId, openSessionForm: setOpenSessionForm });
+
   const nativeDialogKey = assignTablePrompt.open ? 'assign-table'
     : availabilityOpen ? 'availability'
       : mapManagerOpen ? 'service-map'

@@ -1,3 +1,4 @@
+import { practiceStorageKey } from '../components/training/api.js';
 const OFFLINE_DRAFTS_KEY = 'pos_offline_order_drafts_v2';
 const LEGACY_OFFLINE_DRAFTS_KEY = 'pos_offline_order_drafts_v1';
 const SCHEMA_VERSION = 2;
@@ -7,23 +8,23 @@ function readRawDrafts() {
   if (typeof window === 'undefined') return [];
   const readList = (key) => {
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(key) || '[]');
+      const parsed = JSON.parse(window.localStorage.getItem(practiceStorageKey(key)) || '[]');
       return Array.isArray(parsed) ? parsed : [];
     } catch {
       // A damaged legacy key must not hide a valid current recovery draft.
-      try { window.localStorage.removeItem(key); } catch { /* unavailable storage */ }
+      try { window.localStorage.removeItem(practiceStorageKey(key)); } catch { /* unavailable storage */ }
       return [];
     }
   };
   const current = readList(OFFLINE_DRAFTS_KEY);
   const legacy = readList(LEGACY_OFFLINE_DRAFTS_KEY);
-  try { window.localStorage.removeItem(LEGACY_OFFLINE_DRAFTS_KEY); } catch { /* unavailable storage */ }
+  try { window.localStorage.removeItem(practiceStorageKey(LEGACY_OFFLINE_DRAFTS_KEY)); } catch { /* unavailable storage */ }
   return [...current, ...legacy];
 }
 
 function writeRawDrafts(rows) {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(OFFLINE_DRAFTS_KEY, JSON.stringify(rows));
+  window.localStorage.setItem(practiceStorageKey(OFFLINE_DRAFTS_KEY), JSON.stringify(rows));
 }
 
 function activeRows(rows) {

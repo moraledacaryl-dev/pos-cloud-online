@@ -1,3 +1,4 @@
+import { practiceStorageKey } from '../components/training/api.js';
 export function money(value) { return `₱${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
 function esc(text) { return String(text || '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); }
 function receiptProfile(document) { return document?.receipt_profile && typeof document.receipt_profile === 'object' ? document.receipt_profile : {}; }
@@ -47,8 +48,8 @@ export function saveLastReceipt(receipt, { ownerId = null, registerId = null } =
     receipt,
   };
   try {
-    window.localStorage.setItem(LAST_RECEIPT_KEY, JSON.stringify(stored));
-    window.localStorage.removeItem(LEGACY_LAST_RECEIPT_KEY);
+    window.localStorage.setItem(practiceStorageKey(LAST_RECEIPT_KEY), JSON.stringify(stored));
+    window.localStorage.removeItem(practiceStorageKey(LEGACY_LAST_RECEIPT_KEY));
     return true;
   } catch {
     // Payment is already committed at this point. Quota/private-mode storage
@@ -60,7 +61,7 @@ export function saveLastReceipt(receipt, { ownerId = null, registerId = null } =
 export function loadLastReceipt({ ownerId = null, registerId = null } = {}) {
   if (typeof window === 'undefined' || ownerId == null || registerId == null) return null;
   try {
-    const stored = JSON.parse(window.localStorage.getItem(LAST_RECEIPT_KEY) || 'null');
+    const stored = JSON.parse(window.localStorage.getItem(practiceStorageKey(LAST_RECEIPT_KEY)) || 'null');
     const expiry = Date.parse(stored?.expires_at || '');
     if (!stored?.receipt || !Number.isFinite(expiry) || expiry <= Date.now()) {
       clearLastReceipt();
@@ -79,8 +80,8 @@ export function loadLastReceipt({ ownerId = null, registerId = null } = {}) {
 export function clearLastReceipt() {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(LAST_RECEIPT_KEY);
-    window.localStorage.removeItem(LEGACY_LAST_RECEIPT_KEY);
+    window.localStorage.removeItem(practiceStorageKey(LAST_RECEIPT_KEY));
+    window.localStorage.removeItem(practiceStorageKey(LEGACY_LAST_RECEIPT_KEY));
   } catch { /* private browsing or blocked storage */ }
 }
 

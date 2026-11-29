@@ -10,6 +10,10 @@ const securityHeaders = [
 
 const nextConfig = {
   outputFileTracingRoot: path.join(__dirname),
+  ...(process.env.NEXT_PUBLIC_POS_TRAINING === '1' ? {
+    output: 'standalone',
+    async rewrites() { return [{ source: '/api/:path*', destination: 'http://127.0.0.1:8430/api/:path*' }]; },
+  } : {}),
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },

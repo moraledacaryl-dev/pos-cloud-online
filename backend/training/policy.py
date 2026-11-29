@@ -1,0 +1,52 @@
+"""Only the changes the assigned task needs may reach the source POS routers."""
+
+import re
+
+
+def allowed_change(path, method, lesson, fixture):
+    kind = lesson["kind"]
+    if path == "/api/kitchen/stream-ticket" and method == "POST":
+        return True
+    if method not in {"POST", "PUT", "PATCH"}:
+        return False
+    order = fixture.get("order")
+    session = fixture.get("session")
+    if kind == "read":
+        return False
+    patterns = {
+        "open": [("POST", "/api/register-sessions/open")],
+        "takeout": [("POST", "/api/orders"), ("PUT", r"/api/orders/\d+")],
+        "modifier": [("POST", "/api/orders"), ("PUT", r"/api/orders/\d+")],
+        "discount": [("PUT", f"/api/orders/{order}")],
+        "partialrefund": [("POST", f"/api/orders/{order}/refunds")],
+        "order": [("POST", "/api/orders"), ("PUT", r"/api/orders/\d+")],
+        "edit": [("PUT", f"/api/orders/{order}")],
+        "hold": [("POST", f"/api/orders/{order}/hold"), ("POST", f"/api/orders/{order}/resume"), ("PUT", f"/api/orders/{order}")],
+        "transfer": [("POST", f"/api/orders/{order}/transfer-table")],
+        "merge": [("POST", f"/api/orders/{order}/merge-table")],
+        "void": [("POST", f"/api/orders/{order}/void")],
+        "refund": [("POST", f"/api/orders/{order}/refunds")],
+        "availability": [
+            ("PUT", f"/api/catalog/items/{fixture['item_id']}"),
+            ("PUT", f"/api/catalog/items/{fixture['item_id']}/availability"),
+        ],
+    }
+    if kind in {"cash", "change", "split", "room"}:
+        choices = [("PUT", f"/api/orders/{order}"), ("POST", f"/api/orders/{order}/pay")]
+    elif kind in {"paidin", "paidout", "drop"}:
+        choices = [("POST", "/api/cash-movements")]
+    elif kind in {"close", "variance"}:
+        choices = [("POST", f"/api/register-sessions/{session}/close")]
+    elif kind in {"ack", "prep", "partial", "serve", "kitchenfinal"}:
+        choices = [("POST", r"/api/kitchen/lines/\d+/status")]
+    elif kind == "final":
+        choices = [
+            ("POST", "/api/register-sessions/open"),
+            ("POST", "/api/orders"),
+            ("PUT", r"/api/orders/\d+"),
+            ("POST", r"/api/orders/\d+/pay"),
+            ("POST", r"/api/register-sessions/\d+/close"),
+        ]
+    else:
+        choices = patterns.get(kind, [])
+    return any(method == verb and re.fullmatch(pattern, path) for verb, pattern in choices)

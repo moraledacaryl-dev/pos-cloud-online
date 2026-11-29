@@ -1,4 +1,5 @@
 'use client';
+import usePracticeWorkspace from '../../components/training/usePracticeWorkspace';
 
 import { useEffect, useMemo, useState } from 'react';
 import { closeRegisterSession, fetchRegisterSessions, fetchRegisters, openRegisterSession, reopenRegisterSession } from '../../lib/api';
@@ -23,6 +24,8 @@ export default function SessionsPage() {
   const [filters, setFilters] = useState({ status: 'all', q: '', showArchived: true });
   const [form, setForm] = useState({ register_id: '', business_date: todayISO(), shift_name: 'AM', opening_float: '0', opening_note: '' });
   const [closeForm, setCloseForm] = useState({});
+  usePracticeWorkspace({ form, closeForm }, { form: setForm, closeForm: setCloseForm });
+
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [reopenSessionId, setReopenSessionId] = useState(null);

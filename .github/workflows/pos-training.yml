@@ -1,0 +1,101 @@
+name: POS employee training
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'backend/training/**'
+      - 'frontend/**'
+      - 'scripts/*pos-training*'
+      - 'scripts/training/**'
+      - 'docs/training/**'
+      - '.github/workflows/pos-training.yml'
+permissions: {contents: read}
+env:
+  PGHOST: ''
+  PGDATABASE: ''
+  PGUSER: ''
+  PGPASSWORD: ''
+jobs:
+  course:
+    name: Course, assessment and employee browser checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {ref: '${{ github.event.pull_request.head.sha || github.sha }}'}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: {node-version: '24'}
+      - run: pip install -r backend/requirements-dev.lock
+      - run: pip install tzdata==2026.6
+      - run: python scripts/training/source-contract.py
+      - run: ruff check backend/training scripts/training scripts/start-pos-training.py
+      - run: python -m pytest backend/training/tests -q
+        env: {PYTHONPATH: backend}
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint && npm run test:ui
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+        env: {NEXT_PUBLIC_POS_TRAINING: '1', NEXT_TELEMETRY_DISABLED: '1'}
+      - run: python scripts/training/prepare-web.py
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: python scripts/training/ci-run.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: pos-training-course-verification
+          path: |
+            dist/TRAINING-VERIFICATION.json
+            frontend/training-report
+            frontend/training-test-results
+  native:
+    name: Native training app (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    needs: course
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-latest, macos-15-intel, windows-latest]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: {node-version: '24'}
+      - run: pip install -r backend/requirements.lock
+      - run: pip install tzdata==2026.6 pyinstaller==6.16.0
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+        env: {NEXT_PUBLIC_POS_TRAINING: '1', NEXT_TELEMETRY_DISABLED: '1'}
+      - run: python scripts/training/prepare-web.py
+      - run: python scripts/training/build-desktop.py
+      - run: npx playwright install chromium
+        working-directory: frontend
+      - name: Run actual packaged application and verify saved work after restart
+        shell: python
+        run: |
+          from pathlib import Path
+          import os,subprocess,sys
+          executable=Path('dist/Hidden Oasis POS Training/Hidden Oasis POS Training.exe') if os.name=='nt' else Path('dist/Hidden Oasis POS Training.app/Contents/MacOS/Hidden Oasis POS Training')
+          subprocess.run([sys.executable,'scripts/training/ci-run.py','--executable',str(executable)],check=True)
+      - run: python scripts/training/archive.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: pos-training-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/RELEASE.json
+            dist/SHA256SUMS.txt
+            dist/TRAINING-VERIFICATION.json
+            dist/START-HERE.txt
+            dist/TRAINER.md
+            frontend/training-report
+            frontend/training-test-results
