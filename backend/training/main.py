@@ -1,17 +1,19 @@
 """Independent training entry point, participant databases and assessment boundary."""
 
+import asyncio
 import hashlib
 import json
 import os
 import random
 import secrets
 import sqlite3
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -184,7 +186,7 @@ def create_app(root: Path, guard_network=True):
             if path.startswith(blocked):
                 return reject(403, "This action belongs to the live setup or delivery process. Return to your assigned task.")
             if method not in {"GET", "HEAD"}:
-                if attempt["status"] != "active":
+                if attempt["status"] != "active" and path != "/api/kitchen/stream-ticket":
                     return reject(409, "This attempt is preserved. Start a new practice to make further changes.")
                 from training.policy import allowed_change
 
@@ -462,20 +464,57 @@ def create_app(root: Path, guard_network=True):
         attempt_for(request)
         return dict(
             ok=True,
-            status="training",
+            status="healthy",
+            environment="training",
+            training_fixture=True,
             sales_ready=True,
-            integrations_ready=False,
+            integrations_ready=True,
             reasons=[],
-            accounting_api={"ok": True, "reachable": False, "training_fixture": True},
+            database={"ok": True, "migration": {"requires_upgrade": False}, "training_fixture": True},
+            accounting_api={"ok": True, "reachable": True, "training_fixture": True},
             outbox={"pending": 0, "failed": 0, "blocked": 0, "attention_required": 0},
             sync_worker={"is_stale": False, "training_fixture": True},
         )
 
-    # Kitchen practice uses the normal read/status API and its polling fallback.
-    # No Redis tickets, external delivery or background worker is started.
+    stream_tickets = {}
+
+    class PracticeStream(BaseModel):
+        station: str | None = Field(default=None, max_length=64)
+        device_id: str | None = Field(default=None, max_length=128)
+
     @app.post("/api/kitchen/stream-ticket")
-    def kitchen_stream(user=Depends(require_permissions("kitchen.view"))):
-        raise HTTPException(503, "Practice tickets refresh from the saved local records.")
+    def kitchen_stream(payload: PracticeStream, request: Request, user=Depends(require_permissions("kitchen.view"))):
+        learner, attempt = attempt_for(request)
+        now = time.monotonic()
+        for key in [key for key, value in stream_tickets.items() if value["expires"] < now]:
+            stream_tickets.pop(key, None)
+        ticket = secrets.token_urlsafe(32)
+        stream_tickets[ticket] = dict(learner=learner["id"], attempt=attempt["id"], station=payload.station or "", expires=now + 30)
+        return {"ticket": ticket, "expires_in_seconds": 30}
+
+    @app.get("/api/kitchen/stream")
+    async def practice_stream(request: Request, ticket: str, station: str = ""):
+        learner, attempt = attempt_for(request)
+        grant = stream_tickets.pop(ticket, None)
+        if (
+            not grant
+            or grant["expires"] < time.monotonic()
+            or grant["learner"] != learner["id"]
+            or grant["attempt"] != attempt["id"]
+            or grant["station"] != station
+        ):
+            raise HTTPException(401, "This practice connection expired. Reopen the station view.")
+
+        async def frames():
+            yield 'event: hello\ndata: {"training":true}\n\n'
+            for _ in range(9):
+                await asyncio.sleep(2)
+                if await request.is_disconnected():
+                    return
+                yield 'event: ticket_updated\ndata: {"training":true}\n\n'
+            yield "event: stream_expiring\ndata: {}\n\n"
+
+        return StreamingResponse(frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-store"})
 
     app.include_router(api_router, prefix="/api")
     return app

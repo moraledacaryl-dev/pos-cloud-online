@@ -6,7 +6,7 @@ import TrainingDialog from './TrainingDialog';
 import { flushPracticeWorkspace } from './usePracticeWorkspace';
 
 function Marked({ children }) {
-  const parts = children.split(/(Pay Now|Exact cash|Received|Applied|Room charge|Paid|Ready|Served|Hold|Save Draft|Count & close|Assign Table|In progress|Menu Availability|Save Offline Draft)/g);
+  const parts = children.split(/(Special Request|Pay Now|Exact cash|Received|Applied|Room charge|Paid|Ready|Served|Hold|Save Draft|Count & close|Assign Table|In progress|Menu Availability|Save Offline Draft)/g);
   return parts.map((part, index) => index % 2 ? <strong key={index}>{part}</strong> : part);
 }
 export default function PracticeCoach() {

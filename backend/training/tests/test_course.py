@@ -44,10 +44,11 @@ def solve(app, client, attempt):
     def put(path, data):
         return ok(client.put("/api" + path, json=data))
 
-    lines = [dict(catalog_item_id=f["item_id"], quantity=f["qty"])]
+    lines = [dict(catalog_item_id=f["item_id"], quantity=f["qty"], note=f["note"])]
     if kind == "read":
         path = {
             "/dashboard": "/dashboard/summary",
+            "/kitchen": "/kitchen/tickets",
             "/pos": "/catalog/items",
             "/orders": "/orders",
             "/sessions": "/register-sessions",
@@ -67,7 +68,7 @@ def solve(app, client, attempt):
             data["order_type"] = "takeout"
         if kind == "modifier":
             data["lines"][0]["modifiers"] = [{"id": "extras", "labels": ["Extra cheese"]}]
-            data["lines"][0]["note"] = "Extras: Extra cheese"
+            data["lines"][0]["note"] = "Extras: Extra cheese · " + f["note"]
         if kind == "discount":
             data["lines"][0]["discount_amount"] = f["discount"]
         if kind in {"order", "takeout", "modifier"}:

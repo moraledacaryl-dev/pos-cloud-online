@@ -55,7 +55,7 @@ test('unfinished form and trainer note survive returning to the course',async({p
 });
 test('kitchen path opens actual station tickets and clear instructions',async({page},info)=>{
  await enrol(page,'kitchen');await expect(page.getByRole('button',{name:/^Take an exact cash payment/})).toHaveCount(0);
- await start(page,'Acknowledge a kitchen or bar ticket');await expect(page.locator('body')).toContainText('Practice Club Sandwich');
+ await page.getByRole('button',{name:/^Read a kitchen or bar ticket/}).click();await page.getByRole('dialog',{name:'Lesson overview'}).getByRole('button',{name:'Start knowledge check',exact:true}).click();await expect(page.locator('body')).toContainText('Practice Club Sandwich');
  await page.screenshot({path:info.outputPath('kitchen-guided-task.png'),fullPage:true});
  const scan=await new AxeBuilder({page}).analyze();expect(scan.violations.filter(v=>['serious','critical'].includes(v.impact))).toEqual([]);
 });
@@ -79,4 +79,22 @@ test('a short knowledge check is completed once using the assigned record',async
  await coach.getByRole('radio',{name:'Verify the tender and reference, then use the existing paid order.'}).check();
  await coach.getByRole('button',{name:'Check my work',exact:true}).click();
  await expect(coach.getByRole('heading',{name:'Knowledge check passed',exact:true})).toBeVisible();
+});
+
+test('partial readiness uses Start and Partial and retains the kitchen instruction',async({page},info)=>{
+ await enrol(page,'kitchen');await start(page,'Report part of an item quantity ready');
+ await expect(page.getByText('Live updates connected',{exact:true})).toBeVisible();
+ const line=page.locator('.kds-line').filter({hasText:'Practice Club Sandwich'});
+ await expect(line).toContainText('Sauce on the side; confirm with kitchen');
+ await line.getByRole('button',{name:'Start',exact:true}).click();
+ await line.getByRole('button',{name:'Partial',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:/partially ready/});
+ await dialog.getByLabel('Ready quantity',{exact:true}).fill('1');
+ await dialog.getByRole('button',{name:'Save partial readiness',exact:true}).click();
+ await expect(line).toContainText('1/');
+ const coach=page.getByRole('complementary',{name:'Practice instructions'});
+ await coach.getByRole('radio',{name:'One ready, with the remaining quantity still unfinished.'}).check();
+ await coach.getByRole('button',{name:'Check my work',exact:true}).click();
+ await expect(coach.getByRole('heading',{name:'Task passed',exact:true})).toBeVisible();
+ await page.screenshot({path:info.outputPath('kitchen-partial-task-passed.png'),fullPage:true});
 });

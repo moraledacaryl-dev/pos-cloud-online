@@ -12,7 +12,10 @@ def allowed_change(path, method, lesson, fixture):
     order = fixture.get("order")
     session = fixture.get("session")
     if kind == "read":
-        return False
+        return method == "POST" and order is not None and path == f"/api/orders/{order}/resume"
+    # Opening a saved order uses the source POS resume endpoint, even for a draft.
+    if method == "POST" and re.fullmatch(r"/api/orders/\d+/resume", path):
+        return order is None or path == f"/api/orders/{order}/resume"
     patterns = {
         "open": [("POST", "/api/register-sessions/open")],
         "takeout": [("POST", "/api/orders"), ("PUT", r"/api/orders/\d+")],

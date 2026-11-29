@@ -1,4 +1,5 @@
 "use client";
+import usePracticeWorkspace from '../../components/training/usePracticeWorkspace';
 
 import PosIcon, { menuIcon } from '../../components/PosIcon';
 
@@ -1082,7 +1083,7 @@ export default function PosPage() {
       setPayments((nextOrder.payment_breakdown || []).length ? (nextOrder.payment_breakdown || []).map((payment) => ({ tender_type: payment.tender_type, amount_applied: String(payment.amount_applied || ''), amount_received: String(payment.amount_received || payment.amount_applied || ''), reference_no: payment.reference_no || '', accounting_financial_account_id: String(payment.accounting_financial_account_id || ''), room_charge_service_type: payment.room_charge_posting?.service_type || 'room_service', room_charge_booking_date: payment.room_charge_posting?.booking_date || nextOrder.business_date || todayISO(), room_charge_service_date: payment.room_charge_posting?.service_date || nextOrder.business_date || todayISO(), room_charge_room_number: payment.room_charge_posting?.room_number || '', room_charge_guest_label: payment.room_charge_posting?.guest_label || '', room_charge_beds24_booking_id: payment.room_charge_posting?.beds24_booking_id || '', room_charge_order_source: payment.room_charge_posting?.order_source || (nextOrder.order_type === 'room_service' ? 'room_service' : 'restaurant'), room_charge_note: payment.room_charge_posting?.note || '', room_charge_bill_to: payment.room_charge_posting?.bill_to || '', room_charge_booking_snapshot_id: String(payment.room_charge_posting?.booking_snapshot_id || ''), room_charge_picker_query: `${payment.room_charge_posting?.room_number || ''} ${payment.room_charge_posting?.guest_label || ''}`.trim() })) : [emptyPayment(nextOrder.total_amount || '', currentRegister?.accounting_financial_account_id || '')]);
       setTerminalScreen('order'); setNotice(`Loaded ${nextOrder.order_no} into cart.`);
     };
-    if (!shouldResume) return after(order);
+    if (!shouldResume || order.status !== 'held') return after(order);
     resumeOrder(order.id).then(after).catch((e) => setError(e.message || 'Failed to resume held order.'));
   }
   function addQuickAmount(amount) { setPayments((prev) => prev.map((row, idx) => idx === paymentPad.paymentIndex ? { ...row, amount_received: String(amount), amount_applied: row.amount_applied || String(cartTotals.total) } : row)); }

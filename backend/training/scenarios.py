@@ -159,7 +159,7 @@ def prepare(path, lesson, fixture, role):
                         table_label=fixture["table"],
                         seat_count=fixture["pax"],
                         note=fixture["note"],
-                        lines=[dict(catalog_item_id=item.id, quantity=qty)],
+                        lines=[dict(catalog_item_id=item.id, quantity=qty, note=fixture["note"])],
                     ),
                     actor.id,
                 )
@@ -273,6 +273,7 @@ def verify(db, lesson, fixture, events):
     if kind == "read":
         prefix = {
             "/dashboard": "/api/dashboard",
+            "/kitchen": "/api/kitchen/tickets",
             "/sessions": "/api/register-sessions",
             "/pos": "/api/catalog/items",
             "/orders": "/api/orders",
@@ -308,7 +309,10 @@ def verify(db, lesson, fixture, events):
             and order.lines[0].catalog_item_id == fixture["item_id"],
             "Save the assigned item and quantity.",
         )
-        check(order and fixture["note"].casefold() in str(order.note or "").casefold(), "Save the assigned special instruction.")
+        check(
+            order and any(fixture["note"].casefold() in str(line.note or "").casefold() for line in order.lines),
+            "Save the assigned special instruction.",
+        )
         if kind == "takeout":
             check(order and order.order_type == "takeout", "Save this as a takeout order.")
         else:
@@ -338,7 +342,10 @@ def verify(db, lesson, fixture, events):
             and order.status in {"draft", "held"},
             "Save the assigned item and quantity as an unpaid order.",
         )
-        check(order and fixture["note"].casefold() in str(order.note or "").casefold(), "Save the special instruction on the order.")
+        check(
+            order and any(fixture["note"].casefold() in str(line.note or "").casefold() for line in order.lines),
+            "Save the special instruction on the order.",
+        )
     elif kind == "hold":
         check(
             any("/hold" in e["path"] for e in writes) and order.status == "draft",
