@@ -260,6 +260,20 @@ def create_app(root: Path, guard_network=True):
         response.delete_cookie(ATTEMPT_COOKIE)
         return {"ok": True}
 
+    class RestartCourse(BaseModel):
+        confirmation: str = Field(pattern=r"^RESTART$")
+
+    @app.post("/api/training/restart")
+    def restart_course(payload: RestartCourse, request: Request, response: Response):
+        learner = identity(request)
+        from training.restart import restart_learning
+        archive_id, _ = restart_learning(store.connect, learner["id"], [
+            ("events", "attempt IN (SELECT id FROM attempts WHERE learner_id=?)"),
+            ("attempts", "learner_id=?"), ("reviews", "learner_id=?"),
+        ])
+        response.delete_cookie(ATTEMPT_COOKIE)
+        return {"restarted": True, "archive_id": archive_id}
+
     @app.get("/api/training/me")
     def me(request: Request):
         learner = identity(request)

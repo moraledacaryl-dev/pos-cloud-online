@@ -1,0 +1,9 @@
+Per-learner course restart — 6 December 2026
+
+On Training home, choose Start over from the beginning. Confirm the displayed learner and type RESTART. Keep my progress or Escape cancels without changing the course. The current login and assigned role remain; other learners are unaffected.
+
+The old run is archived before progress is reset. Lesson prerequisites and final/trainer checks start fresh. A new lesson creates a fresh practice case. Restart is an explicit action, not something performed on every sign-in.
+
+Snapshots are stored in course_restarts in the private learning registry, with the earlier exercise databases retained. The regular complete training backup includes that archive. No live records or other learner profiles are reset.
+
+All training apps use browser screens. Staff uses learner name/PIN; POS uses practice name/passcode; Operations uses a practice account/password; Accounting and Inventory use a name and assigned responsibilities with browser-session resume.
