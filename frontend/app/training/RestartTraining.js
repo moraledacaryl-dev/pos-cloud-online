@@ -11,8 +11,9 @@ export default function RestartTraining({ name, onRestart }) {
   useEffect(() => {
     if (!open) return;
     const node = dialog.current;
+    const button = trigger.current;
     node?.showModal();
-    return () => { node?.close(); trigger.current?.focus(); };
+    return () => { node?.close(); button?.focus(); };
   }, [open]);
   return <>
     <button ref={trigger} type="button" className="training-text-button" onClick={() => { setConfirmation(""); setError(""); setOpen(true); }}>Start over from the beginning</button>
