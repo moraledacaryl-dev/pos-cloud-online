@@ -1,4 +1,5 @@
 import json
+
 from fastapi.testclient import TestClient
 
 
@@ -8,7 +9,7 @@ def test_restart_is_confirmed_private_and_keeps_the_same_sign_in(training):
     assert client.post('/api/training/enrol',json=profile).status_code==200
     person=client.get('/api/training/me').json()['learner']
     from training.curriculum import LESSONS
-    lesson=next(l for l in LESSONS if 'cashier' in l['roles'] and l['kind']!='read')
+    lesson=next(row for row in LESSONS if 'cashier' in row['roles'] and row['kind']!='read')
     first=client.post('/api/training/start',json={'lesson':lesson['id'],'mode':'guided'}).json()
     app.state.store.execute("UPDATE attempts SET status='passed',note='Archived practice' WHERE id=?",(first['id'],))
     other=TestClient(app,headers=dict(client.headers))
