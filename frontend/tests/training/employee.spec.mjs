@@ -128,6 +128,10 @@ test('the room-charge lesson confirms the booked guest before sending the isolat
  await page.getByRole('dialog',{name:'Sales invoice preview'}).getByRole('button',{name:'Close',exact:true}).click();
  await coach.getByRole('button',{name:'Check my work',exact:true}).click();
  await expect(coach.getByRole('heading',{name:'Task passed',exact:true})).toBeVisible();
+ const saved=await business(page,`/orders/${order.id}`);
+ expect(saved.status).toBe('folio_pending');
+ expect(Number(saved.paid_amount)).toBe(0);
+ expect(Number(saved.payment_breakdown[0].amount_received)).toBe(0);
 });
 test('unfinished form and trainer note survive returning to the course',async({page})=>{
  await enrol(page);await start(page,'Record additional cash placed in the drawer');
