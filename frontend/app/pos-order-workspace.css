@@ -1,0 +1,114 @@
+/* POS order entry only — neutral work surfaces, navy structure, teal actions. */
+.terminal-main .order-terminal-screen {
+  --order-nav: #132331;
+  --order-ink: #152536;
+  --order-muted: #4e6476;
+  --order-line: #d8e3e9;
+  --order-accent: #006b62;
+  --order-focus: #007d75;
+  --order-selected: #e3f4f0;
+  color: var(--order-ink);
+  font-variant-numeric: tabular-nums;
+}
+.order-terminal-screen .order-topbar { background: var(--order-nav); border-color: var(--order-nav); }
+.order-terminal-screen .order-context strong { color: #fff; }
+.order-terminal-screen .order-context span { color: #caddE6; }
+.order-terminal-screen .order-nav-block > button,
+.order-terminal-screen .order-primary-actions > button,
+.order-terminal-screen .order-primary-actions > details > summary {
+  min-height: 44px;
+  border: 1px solid #496074;
+  background: #1c3446;
+  color: #fff;
+}
+.order-terminal-screen .order-primary-actions { overflow: visible; }
+.order-terminal-screen .order-category-rail,
+.order-terminal-screen .order-items-panel,
+.order-terminal-screen .order-cart-panel { border-color: var(--order-line); }
+.order-terminal-screen .order-category-rail button,
+.order-terminal-screen .order-search-row button,
+.order-terminal-screen .order-search-row input,
+.order-terminal-screen .order-cart-panel button { min-height: 44px; }
+.order-terminal-screen .order-category-rail button.active,
+.order-terminal-screen .order-category-rail button.active:hover,
+.order-terminal-screen .order-category-rail button.active:focus-visible {
+  color: #07584f;
+  background: var(--order-selected);
+  border-color: #a5d7cd;
+}
+.order-terminal-screen .order-item-card:not(:disabled):is(:hover,:focus-visible) {
+  color: var(--order-ink);
+  background: #f2faf8;
+  border-color: #6dacaa;
+}
+.order-terminal-screen :is(button,summary,input,textarea):focus-visible,
+.order-terminal-screen .order-cart-heading h2:focus-visible { outline: 3px solid var(--order-focus); outline-offset: 2px; }
+.order-terminal-screen .order-item-card:focus-visible { outline-offset: -3px; }
+.order-terminal-screen .order-cart-panel { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.order-terminal-screen .order-cart-heading { display: flex; padding: 10px 13px; align-items: center; justify-content: space-between; gap: 10px; }
+.order-terminal-screen .order-cart-heading h2 { margin: 0; font-size: 1.12rem; color: var(--order-ink); }
+.order-terminal-screen .order-cart-heading > span { white-space: nowrap; color: var(--order-muted); font-size: .82rem; }
+.order-terminal-screen .cart-total-box .pos-summary-total { color: var(--order-ink); }
+.order-terminal-screen .cart-total-box .primary.pos-pay-button {
+  min-height: 52px;
+  color: #fff;
+  border-color: var(--order-accent);
+  background: var(--order-accent);
+}
+.order-terminal-screen .cart-total-box .primary.pos-pay-button:disabled { background: #dce8eb; border-color: #cbdade; color: #4e6476; opacity: 1; }
+.order-terminal-screen .order-cart-assign { width: 100%; }
+.order-pane-switch { display: none; }
+
+@media (max-width: 900px) {
+  .terminal-main .order-terminal-screen { display: flex; flex-direction: column; overflow-y: auto; }
+  .terminal-main .order-terminal-screen .order-topbar { flex: 0 0 auto; }
+  .terminal-main .order-terminal-screen .order-pane-switch {
+    display: grid;
+    flex: 0 0 auto;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--order-line);
+    border-radius: 14px;
+    background: #f6fafb;
+  }
+  .order-pane-switch button {
+    min-height: 46px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--order-ink);
+    white-space: normal;
+  }
+  .order-pane-switch button[aria-pressed="true"] { color: #07584f; border-color: #a5d7cd; background: var(--order-selected); }
+  .order-pane-switch span { display: block; font-size: .75rem; }
+  .terminal-main .order-terminal-screen .order-workspace {
+    flex: 0 0 auto;
+    height: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    overflow: visible;
+  }
+  .terminal-main .order-terminal-screen .order-category-rail {
+    flex-direction: row;
+    overflow: auto hidden;
+    white-space: nowrap;
+  }
+  .terminal-main .order-terminal-screen .order-category-rail button { min-width: max-content; }
+  .terminal-main .order-terminal-screen .order-items-panel,
+  .terminal-main .order-terminal-screen .order-cart-panel {
+    min-width: 0;
+    overflow: visible;
+    min-height: 0;
+    max-height: none;
+  }
+  .terminal-main .order-terminal-screen .order-item-grid,
+  .terminal-main .order-terminal-screen .cart-lines-box { max-height: none; overflow: visible; }
+  .terminal-main .order-terminal-screen .order-workspace[data-order-pane="menu"] .order-cart-panel,
+  .terminal-main .order-terminal-screen .order-workspace[data-order-pane="cart"] :is(.order-category-rail,.order-items-panel) { display: none; }
+  .order-terminal-screen .order-cart-heading { scroll-margin-top: 76px; }
+}

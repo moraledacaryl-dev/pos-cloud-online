@@ -36,7 +36,9 @@ test('a real exact-cash sale is required before the task passes',async({page},in
  await expect(coach.getByRole('heading',{name:'A few things to check'})).toBeVisible();
  await expect(page.locator('.pos-spaces-screen')).toBeVisible();const orders=await business(page,'/orders');
  await page.locator('.queue-row').filter({hasText:orders[0].guest_name}).click();
- await page.locator('.order-primary-actions').getByRole('button',{name:'Pay',exact:true}).click();
+ const reviewOrder = page.getByRole('button', { name: /^Review order/ });
+ if (await reviewOrder.isVisible()) await reviewOrder.click();
+ await page.locator('.order-cart-panel').getByRole('button', { name: /^Pay / }).click();
  await page.getByRole('button',{name:'Exact cash',exact:true}).click();await page.locator('.payment-terminal-modal .pos-pay-button').click();
  const receipt=page.getByRole('dialog',{name:'Sales invoice preview'});await expect(receipt).toBeVisible();await receipt.getByRole('button',{name:'Close',exact:true}).click();
  await coach.getByRole('button',{name:'Check my work',exact:true}).click();await expect(coach.getByRole('heading',{name:'Task passed',exact:true})).toBeVisible();

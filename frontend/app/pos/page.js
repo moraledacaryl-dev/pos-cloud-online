@@ -113,6 +113,20 @@ export default function PosPage() {
   const [mapDraftBaseline, setMapDraftBaseline] = useState(null);
   const [terminalLayout, setTerminalLayout] = useState('map-wide');
   const [terminalScreen, setTerminalScreen] = useState('spaces');
+  const [orderPane, setOrderPane] = useState('menu');
+  const cartHeadingRef = useRef(null);
+  const menuPanelRef = useRef(null);
+  useEffect(() => {
+    if (terminalScreen !== 'order') setOrderPane('menu');
+  }, [terminalScreen]);
+
+  function showOrderPane(pane) {
+    setOrderPane(pane);
+    requestAnimationFrame(() => {
+      if (pane === 'cart') cartHeadingRef.current?.focus();
+      else menuPanelRef.current?.focus();
+    });
+  }
   const [serviceQueueView, setServiceQueueView] = useState('priority');
   const [orderType, setOrderType] = useState('dine_in');
   const [seatCount, setSeatCount] = useState('');
@@ -372,6 +386,7 @@ export default function PosPage() {
     });
   }, [catalog, cart, pricingRules]);
   const cartTotals = useMemo(() => calculateCartTotals(cart), [cart]);
+  const orderItemCount = cart.reduce((total, line) => total + num(line.quantity), 0);
   const totalApplied = useMemo(() => payments.reduce((sum, row) => sum + num(row.amount_applied), 0), [payments]);
   const folioApplied = useMemo(() => payments.filter((row) => row.tender_type === 'room_charge').reduce((sum, row) => sum + num(row.amount_applied), 0), [payments]);
   const heldOrders = useMemo(() => orders.filter((row) => row.status === 'held' || row.status === 'draft'), [orders]);
@@ -1307,9 +1322,7 @@ export default function PosPage() {
               {!!offlineDrafts.length && <span className="badge warn">{offlineDrafts.length} drafts</span>}
             </div>
             <div className="order-primary-actions">
-              {needsTableAssignment && <button type="button" className="secondary assign-table-button" onClick={openAssignTablePrompt}>Assign Table</button>}
               <button type="button" className="secondary" onClick={() => handleSaveDraft('held')}>Hold</button>
-              <button type="button" className="primary" onClick={openPaymentTerminal}>Pay</button>
               <details className="pos-tools-menu order-more-menu">
                 <summary>More</summary>
                 <div className="pos-tools-panel">
@@ -1325,16 +1338,21 @@ export default function PosPage() {
               </details>
             </div>
           </div>
-          <div className="order-workspace">
-            <nav className="order-category-rail">{categories.map((category) => <button key={category} type="button" className={selectedCategory === category ? 'active' : ''} onClick={() => setSelectedCategory(category)}>{category}</button>)}</nav>
-            <section className="order-items-panel" role="region" aria-label="Menu items" tabIndex={0}>
+          <nav className="order-pane-switch" aria-label="Order view">
+            <button type="button" aria-pressed={orderPane === 'menu'} aria-controls="order-menu-panel" onClick={() => showOrderPane('menu')}>Menu</button>
+            <button type="button" aria-pressed={orderPane === 'cart'} aria-controls="order-cart-panel" onClick={() => showOrderPane('cart')}>Review order <span>{orderItemCount} · {money(cartTotals.total)}</span></button>
+          </nav>
+          <div className="order-workspace" data-order-pane={orderPane}>
+            <nav className="order-category-rail" aria-label="Menu categories">{categories.map((category) => <button key={category} type="button" className={selectedCategory === category ? 'active' : ''} aria-pressed={selectedCategory === category} onClick={() => setSelectedCategory(category)}>{category}</button>)}</nav>
+            <section id="order-menu-panel" ref={menuPanelRef} className="order-items-panel" role="region" aria-label="Menu items" tabIndex={0}>
               <div className="order-search-row"><label className="field">Search<input ref={searchRef} placeholder="Search menu" value={search} onChange={(e) => setSearch(e.target.value)} /></label><label className="field pos-code-field">Code<input ref={barcodeRef} value={barcode} onChange={(e) => setBarcode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' ? applyBarcode() : null} placeholder="Scan" /></label><button type="button" className="secondary" onClick={applyBarcode}>Add</button></div>
               <div className="order-item-grid">{productGroups.map((group, index) => <button key={group.key} type="button" className={`order-item-card ${index < 6 && search ? 'search-priority-card' : ''} ${group.photo_url ? 'has-photo' : 'no-photo'} ${!group.is_available ? 'sold-out' : ''}`} disabled={!group.is_available} onClick={() => chooseProductGroup(group)}>{!group.is_available && <span className="sold-out-ribbon">Sold Out</span>}{!group.representative?.external_sku_id && <span className="local-only-ribbon">Local only</span>}{group.photo_url ? <img src={group.photo_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.remove(); }} /> : <span className={`item-photo-fallback menu-art-${menuIcon(group.representative?.category_name)}`}><PosIcon name={menuIcon(group.representative?.category_name)} /></span>}<span className="item-card-body"><strong>{group.label}</strong><span className="item-card-meta"><b>{groupPriceLabel(group)}</b>{!group.is_available ? 'Sold out' : group.availableItems.length > 1 ? `${group.availableItems.length} choices` : group.has_options ? 'Customize' : 'Tap to add'}</span></span></button>)}{!productGroups.length && <div className="card muted">No active items in this category.</div>}</div>
             </section>
-            <aside className="order-cart-panel">
+            <aside id="order-cart-panel" className="order-cart-panel" aria-labelledby="order-cart-title">
+              <div className="order-cart-heading"><h2 id="order-cart-title" ref={cartHeadingRef} tabIndex={-1}>Current order</h2><span>{orderItemCount} {orderItemCount === 1 ? 'item' : 'items'}</span></div>
               <div className={`cart-context-box ${needsTableAssignment ? 'needs-table' : ''}`}><strong>{tableLabel || (needsTableAssignment ? 'Assign table after items' : ORDER_TYPE_LABELS[orderType]) || 'Order'}</strong><span>{needsTableAssignment ? 'Required before hold, save, or leaving unpaid' : (guestName || 'Walk-in')}{!needsTableAssignment && seatCount ? ` · ${seatCount} pax` : ''}</span></div>
               <div className="cart-lines-box" tabIndex={0} aria-label="Cart items">{cart.map((line) => <button key={line.local_id} type="button" className="calm-cart-line" onClick={() => openConfiguratorForLine(line)}><div><div className="cart-line-main"><span className="cart-line-qty">{num(line.quantity)}x</span><strong>{line.name}</strong></div>{lineDetailParts(line).map((part) => <span key={part} className="cart-line-detail">{part}</span>)}{num(line.discount_amount) > 0 && <span className="cart-line-detail discount">Less {money(line.discount_amount)}</span>}</div><strong className="cart-line-total">{money(Math.max(lineGross(line) - num(line.discount_amount), 0))}</strong></button>)}{!cart.length && <p className="muted">Tap an item to configure and add it.</p>}</div>
-              <div className="cart-total-box"><label className="field cart-note-field">Order Note<textarea rows="1" value={note} onChange={(e) => setNote(e.target.value)} /></label><div className="pos-summary-row"><span>Subtotal</span><strong>{money(cartTotals.subtotal)}</strong></div><div className="pos-summary-row"><span>Discount</span><strong>{money(cartTotals.discount)}</strong></div>{cartTotals.tax > 0 && <div className="pos-summary-row"><span>Tax</span><strong>{money(cartTotals.tax)}</strong></div>}{cartTotals.serviceCharge > 0 && <div className="pos-summary-row"><span>Service Charge</span><strong>{money(cartTotals.serviceCharge)}</strong></div>}<div className="pos-summary-row pos-summary-total"><span>Total</span><strong>{money(cartTotals.total)}</strong></div>{needsTableAssignment && <button type="button" className="secondary pos-pay-button" onClick={openAssignTablePrompt}>Assign Table</button>}<button type="button" className="primary pos-pay-button" onClick={openPaymentTerminal}>Pay {money(cartTotals.total)}</button></div>
+              <div className="cart-total-box"><label className="field cart-note-field">Order Note<textarea rows="1" value={note} onChange={(e) => setNote(e.target.value)} /></label><div className="pos-summary-row"><span>Subtotal</span><strong>{money(cartTotals.subtotal)}</strong></div><div className="pos-summary-row"><span>Discount</span><strong>{money(cartTotals.discount)}</strong></div>{cartTotals.tax > 0 && <div className="pos-summary-row"><span>Tax</span><strong>{money(cartTotals.tax)}</strong></div>}{cartTotals.serviceCharge > 0 && <div className="pos-summary-row"><span>Service Charge</span><strong>{money(cartTotals.serviceCharge)}</strong></div>}<div className="pos-summary-row pos-summary-total"><span>Total</span><strong>{money(cartTotals.total)}</strong></div>{needsTableAssignment && <button type="button" className="secondary order-cart-assign" onClick={openAssignTablePrompt}>Assign Table</button>}<button type="button" className="primary pos-pay-button" onClick={openPaymentTerminal} disabled={!cart.length}>Pay {money(cartTotals.total)}</button></div>
             </aside>
           </div>
         </section>
