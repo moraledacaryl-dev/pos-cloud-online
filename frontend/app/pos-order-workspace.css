@@ -376,3 +376,114 @@
 .terminal-main .cashier-workspace .order-item-card.no-photo .item-card-body > strong {
   overflow-wrap: anywhere;
 }
+
+/* Checkout is a single journey. Keep advanced fields available as disclosures
+   and leave payment, draft, folio, and account-routing handlers unchanged. */
+.pos-page-root .cashier-checkout {
+  width: min(660px, calc(100vw - 24px));
+  max-width: min(660px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  --checkout-inset: clamp(12px, 3vw, 24px);
+  box-shadow: 0 18px 56px #10182836;
+}
+.pos-page-root .cashier-checkout .modal-header {
+  padding: 16px var(--checkout-inset) 12px;
+}
+.pos-page-root .cashier-checkout .modal-header h2 {
+  font-size: clamp(1.35rem, 3vw, 1.65rem);
+  line-height: 1.1;
+  letter-spacing: -.035em;
+}
+.pos-page-root .cashier-checkout .modal-header p { margin: 3px 0 0; }
+.pos-page-root .cashier-checkout .modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px var(--checkout-inset) 10px;
+  overscroll-behavior: contain;
+}
+.pos-page-root .cashier-checkout .modal-form > * { width: 100%; flex: 0 0 auto; }
+.cashier-checkout .checkout-amounts {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: #eff3fc;
+}
+.cashier-checkout .checkout-amounts > div { display: grid; gap: 2px; min-width: 0; }
+.cashier-checkout .checkout-amounts > div:first-child { flex: 1; }
+.cashier-checkout .checkout-amounts span { color: var(--muted); font-size: .82rem; font-weight: 650; }
+.cashier-checkout .checkout-amounts strong { font-size: clamp(1.1rem, 3vw, 1.45rem); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.cashier-checkout .checkout-amounts > div:first-child strong { font-size: clamp(1.75rem, 5vw, 2.45rem); color: #111827; line-height: 1; }
+.pos-page-root .cashier-checkout .checkout-tender-row {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cashier-checkout .checkout-tender-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.cashier-checkout .checkout-tender-head h3 { margin: 0 0 7px; font-size: 1rem; }
+.cashier-checkout :is(.checkout-tender-fields,.checkout-pad-controls) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+  gap: 8px;
+}
+.cashier-checkout .checkout-tender-fields > .field { min-width: 0; }
+.pos-page-root .cashier-checkout .field { font-size: .81rem; font-weight: 620; }
+.pos-page-root .cashier-checkout :is(input,select,summary,button) { min-height: 44px; border-radius: 8px; }
+.pos-page-root .cashier-checkout :is(input,select,textarea) { min-width: 0; width: 100%; font-size: 1rem; }
+.pos-page-root .cashier-checkout button { font-size: .86rem; box-shadow: none; }
+.cashier-checkout .checkout-tender-actions { display: grid; gap: 4px; margin-top: 8px; justify-items: start; }
+.pos-page-root .cashier-checkout .checkout-fill { color: #1d46b5; background: #eaf0ff; border-color: #cbd9fa; padding-inline: 14px; font-weight: 650; }
+.cashier-checkout .checkout-disclosure { width: 100%; color: var(--muted); }
+.cashier-checkout .checkout-disclosure summary {
+  display: list-item;
+  align-content: center;
+  padding: 7px 0;
+  cursor: pointer;
+  color: #384860;
+  font-size: .88rem;
+  font-weight: 620;
+}
+.cashier-checkout .checkout-disclosure > p { margin: 1px 0 7px; font-size: .85rem; }
+.cashier-checkout .checkout-extras { border-top: 1px solid var(--line); }
+.cashier-checkout .checkout-extras > details + details { border-top: 1px solid var(--line); }
+.cashier-checkout .checkout-split-actions { padding-bottom: 10px; }
+.pos-page-root .cashier-checkout .paypad-block { max-width: 360px; padding: 8px; margin: 0 0 10px; }
+.pos-page-root .cashier-checkout .paypad-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.pos-page-root .cashier-checkout .paypad-grid .paypad-key:last-child { grid-column: span 2; }
+.pos-page-root .cashier-checkout .payment-terminal-actions {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0,1fr);
+  padding: 10px var(--checkout-inset) max(12px, env(safe-area-inset-bottom, 0px));
+  box-shadow: none;
+}
+.cashier-checkout .checkout-balance { margin: 0; color: var(--muted); font-size: .84rem; }
+.pos-page-root .cashier-checkout .pos-pay-button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 8px 14px;
+  color: #fff;
+  font-weight: 700;
+}
+.pos-page-root .cashier-checkout .pos-pay-button:hover { background: var(--brand-hover); }
+.cashier-checkout :is(button,summary,input,select):focus-visible { outline: 2px solid #2454d7; outline-offset: 2px; }
+@media (max-width: 510px) {
+  .cashier-checkout .checkout-tender-fields > .field:first-child { grid-column: 1 / -1; }
+  .pos-page-root .cashier-checkout .room-charge-compact :is(.form-grid,.room-charge-search-row) { grid-template-columns: minmax(0,1fr); }
+}
+.pos-page-root .cashier-checkout .pos-pay-button:disabled {
+  opacity: 1;
+  color: #526079;
+  background: #e9edf5;
+  border-color: #dae1ec;
+  cursor: not-allowed;
+}
