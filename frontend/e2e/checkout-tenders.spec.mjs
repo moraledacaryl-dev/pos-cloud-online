@@ -94,7 +94,7 @@ test('checkout split cash and GCash preserves entered references and routing', a
 
 test('checkout Card can apply the full order with no additional cash row', async ({ page }) => {
   const { dialog, writes } = await openCheckout(page, { width: 1024, height: 768 });
-  await dialog.getByLabel('Tender', { exact: true }).selectOption('card');
+  await dialog.getByRole('combobox', { name: /^Tender/ }).selectOption('card');
   await dialog.getByRole('button', { name: 'Apply order total', exact: true }).click();
   await expect(dialog.getByRole('region', { name: /^Payment \d/ })).toHaveCount(1);
   await verifyMockPayment(dialog, writes, [{ tender_type: 'card', amount_applied: 595, amount_received: 595, accounting_financial_account_id: null }]);
@@ -102,14 +102,14 @@ test('checkout Card can apply the full order with no additional cash row', async
 
 test('room charge requires guest context and passes the selected booking into folio payment', async ({ page }) => {
   const { dialog, writes } = await openCheckout(page);
-  await dialog.getByLabel('Tender', { exact: true }).selectOption('room_charge');
+  await dialog.getByRole('combobox', { name: /^Tender/ }).selectOption('room_charge');
   await dialog.getByRole('button', { name: 'Apply order total', exact: true }).click();
   await expect(dialog.getByLabel('Received', { exact: true })).toHaveCount(0);
   const finalize = 'Finalize / Send to Folio';
   await dialog.getByRole('button', { name: finalize, exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('Select a room or guest');
   expect(writes).toEqual([]);
-  await dialog.getByLabel('In-House Booking', { exact: true }).selectOption('41');
+  await dialog.getByRole('combobox', { name: /^In-House Booking/ }).selectOption('41');
   await expect(dialog.getByLabel('Room Number', { exact: true })).toHaveValue('302');
   await verifyMockPayment(dialog, writes, [{ tender_type: 'room_charge', amount_applied: 595, amount_received: 0, accounting_financial_account_id: null, room_charge_booking_snapshot_id: 41, room_charge_room_number: '302', room_charge_beds24_booking_id: 'SAMPLE-302' }], finalize);
 });
