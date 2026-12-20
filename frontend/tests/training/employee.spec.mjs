@@ -92,7 +92,7 @@ test('the split-payment lesson requires the visible GCash reference and records 
  const {payment}=await openTrainingCheckout(page);
  await payment.getByLabel('Received',{exact:true}).fill('100');
  await payment.getByText('Split payment',{exact:true}).click();
- await payment.getByRole('button',{name:'GCash remaining',exact:true}).click();
+ await payment.getByRole('button',{name:/^GCash ₱/}).click();
  const digital=payment.getByRole('region',{name:'Payment 2',exact:true});
  const required=digital.getByLabel('Transaction reference (required)',{exact:true});
  const pay=payment.getByRole('button',{name:'Pay Now',exact:true});
@@ -109,6 +109,29 @@ test('the split-payment lesson requires the visible GCash reference and records 
  await receipt.getByRole('button',{name:'Close',exact:true}).click();
  await coach.getByRole('button',{name:'Check my work',exact:true}).click();
  await expect(coach.getByRole('heading',{name:'Task passed',exact:true})).toBeVisible();
+});
+test('the room-charge lesson confirms the booked guest before sending the isolated folio',async({page})=>{
+ await enrol(page);await start(page,'Send an order to a guest folio');
+ const coach=page.getByRole('complementary',{name:'Practice instructions'});
+ await coach.getByRole('radio',{name:'No. It is a guest balance awaiting folio posting.'}).check();
+ const {order,payment}=await openTrainingCheckout(page);
+ await payment.getByRole('combobox',{name:/^Tender/}).selectOption('room_charge');
+ await payment.getByRole('button',{name:'Apply order total',exact:true}).click();
+ const finalize=payment.getByRole('button',{name:'Finalize / Send to Folio',exact:true});
+ await expect(finalize).toBeDisabled();
+ await expect(payment.getByText('Supervisor folio details',{exact:true})).toHaveCount(0);
+ await payment.getByRole('searchbox',{name:'Find an in-house room or guest'}).fill('201');
+ await payment.getByRole('button',{name:/^Room 201 · /}).click();
+ await expect(payment.getByText('Booking confirmed for this charge',{exact:true})).toBeVisible();
+ await expect(payment.getByText(`Room 201 · ${order.guest_name}`,{exact:true})).toBeVisible();
+ await finalize.click();
+ await page.getByRole('dialog',{name:'Sales invoice preview'}).getByRole('button',{name:'Close',exact:true}).click();
+ await coach.getByRole('button',{name:'Check my work',exact:true}).click();
+ await expect(coach.getByRole('heading',{name:'Task passed',exact:true})).toBeVisible();
+ const saved=await business(page,`/orders/${order.id}`);
+ expect(saved.status).toBe('folio_pending');
+ expect(Number(saved.paid_amount)).toBe(0);
+ expect(Number(saved.payment_breakdown[0].amount_received)).toBe(0);
 });
 test('unfinished form and trainer note survive returning to the course',async({page})=>{
  await enrol(page);await start(page,'Record additional cash placed in the drawer');

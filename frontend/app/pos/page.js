@@ -45,13 +45,14 @@ import {
   updateLineWithDiscount,
 } from '../../lib/terminalProfiles';
 import { resolveConditionalBasePrice } from '../../lib/conditionalPricing.mjs';
+import { bookableCheckoutFolios, canEditCheckoutRouting, canSendCheckoutFolio, findCheckoutFolios, selectedCheckoutFolio } from '../../lib/checkoutFolio.mjs';
 import { buildOrderWritePayload, buildPaymentWritePayload } from '../../lib/posPayloads.mjs';
 import { loadLastReceipt, printCloseSessionPacket, printReceipt, saveLastReceipt } from '../../lib/receipt';
 import { listOfflineDrafts, removeOfflineDraft, saveOfflineDraft } from '../../lib/offlineDrafts';
 import { useCurrentUser } from '../../lib/useCurrentUser';
 import { useDialogFocus } from '../../lib/useDialogFocus';
 import ManagerOverrideModal from '../../components/ManagerOverrideModal';
-import { applyKeypadInput, calculatePaymentModal, findRoomChargeBookingMatches, pickRoomChargeBooking, rankCatalogItems, summarizeTerminalHealth } from '../../lib/ui_contracts.mjs';
+import { applyKeypadInput, calculatePaymentModal, rankCatalogItems, summarizeTerminalHealth } from '../../lib/ui_contracts.mjs';
 import {
   ACTIVE_TABLE_ORDER_STATUSES,
   CASH_DENOMS,
@@ -91,6 +92,8 @@ import {
   todayISO,
 } from '../../lib/posWorkspace.mjs';
 
+const ROOM_BOOKING_REQUIRED = 'Choose a verified in-house booking before sending a room charge.';
+
 export default function PosPage() {
   const { user } = useCurrentUser();
   const searchParams = useSearchParams();
@@ -100,7 +103,8 @@ export default function PosPage() {
   const [registers, setRegisters] = useState([]);
   const [accountingAccounts, setAccountingAccounts] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [inHouseBookings, setInHouseBookings] = useState([]);
+  const [bookingLookup, setBookingLookup] = useState({ date: '', status: 'loading', rows: [] });
+  const [bookingRetry, setBookingRetry] = useState(0);
   const [sessionId, setSessionId] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [search, setSearch] = useState('');
@@ -345,20 +349,23 @@ export default function PosPage() {
   const moneyDropAccounts = useMemo(() => accountingAccounts.filter((row) => ['safe', 'bank'].includes(String(row.account_type || row.type || '').toLowerCase())), [accountingAccounts]);
   const selectedMoneyDropAccount = useMemo(() => moneyDropAccounts.find((row) => String(row.id) === String(moneyDrop.to_accounting_financial_account_id)) || null, [moneyDropAccounts, moneyDrop.to_accounting_financial_account_id]);
   const terminalHealthSummary = useMemo(() => summarizeTerminalHealth(terminalHealth, { online: browserOnline, error: terminalHealthError, offlineDraftsCount: offlineDrafts.length }), [terminalHealth, browserOnline, terminalHealthError, offlineDrafts.length]);
+  const bookingDate = currentSession?.business_date || todayISO();
+  const bookingStatus = bookingLookup.date === bookingDate ? bookingLookup.status : 'loading';
+  const inHouseBookings = useMemo(() => bookingStatus === 'ready'
+    ? bookableCheckoutFolios(bookingLookup.rows, bookingDate) : [], [bookingStatus, bookingLookup.rows, bookingDate]);
+  const canManageCheckout = canEditCheckoutRouting(user);
   useEffect(() => {
-    const stayDate = currentSession?.business_date || todayISO();
-    fetchInHouseBookings({ stay_date: stayDate, active_only: true, limit: 100 }).then((rows) => setInHouseBookings(Array.isArray(rows) ? rows : [])).catch(() => setInHouseBookings([]));
-  }, [currentSession?.business_date]);
-  const currentRoomServiceBooking = useMemo(() => {
-    const room = String(tableLabel || '').trim().toLowerCase();
-    const guest = String(guestName || '').trim().toLowerCase();
-    if (!room && !guest) return null;
-    return inHouseBookings.find((row) => {
-      const rowRoom = String(row.room_number || '').trim().toLowerCase();
-      const rowGuest = String(row.guest_label || row.guest_name || '').trim().toLowerCase();
-      return (room && rowRoom === room) || (guest && rowGuest === guest);
-    }) || null;
-  }, [inHouseBookings, tableLabel, guestName]);
+    let active = true;
+    if (!browserOnline) {
+      setBookingLookup({ date: bookingDate, status: 'offline', rows: [] });
+      return undefined;
+    }
+    setBookingLookup({ date: bookingDate, status: 'loading', rows: [] });
+    fetchInHouseBookings({ stay_date: bookingDate, active_only: true, limit: 100 })
+      .then((rows) => { if (active) setBookingLookup({ date: bookingDate, status: Array.isArray(rows) ? 'ready' : 'error', rows }); })
+      .catch(() => { if (active) setBookingLookup({ date: bookingDate, status: 'error', rows: [] }); });
+    return () => { active = false; };
+  }, [bookingDate, bookingRetry, browserOnline]);
   useEffect(() => {
     const cartItems = cart.map((line) => catalog.find((item) => String(item.id) === String(line.catalog_item_id))).filter((item) => item && item.is_active !== false && item.is_available !== false);
     const cartTags = new Set(cartItems.flatMap((item) => item.pricing_tags || []));
@@ -389,6 +396,10 @@ export default function PosPage() {
   const totalChange = useMemo(() => payments.reduce((sum, row) => sum + Math.max(num(row.amount_received) - num(row.amount_applied), 0), 0), [payments]);
   const paymentSummary = useMemo(() => calculatePaymentModal(cartTotals.total, payments), [cartTotals.total, payments]);
   const missingTransactionReference = findMissingTransactionReference(payments);
+  const emptySplitPayment = payments.length > 1 && payments.some((row) => num(row.amount_applied) <= 0);
+  const missingCheckoutFolio = payments.some((row) => !canSendCheckoutFolio(row, inHouseBookings, canManageCheckout));
+  const splitRemaining = Math.max(0, Number(paymentSummary.remaining.toFixed(2)));
+  const canAddRemaining = paymentSummary.applied > 0 && splitRemaining > 0;
   const activePayment = payments[paymentPad.paymentIndex] || payments[0] || emptyPayment();
   const promoSuggestions = useMemo(() => getPromotionSuggestions(cart, orderType), [cart, orderType]);
   const tableStatus = useMemo(() => {
@@ -457,13 +468,6 @@ export default function PosPage() {
     });
     return Math.max(1, num(configurator.selections.quantity, 1)) * unit;
   }, [configurator.item, configurator.selections, selectedConfigGroups]);
-  const getRoomChargeMatches = (row) => findRoomChargeBookingMatches(inHouseBookings, {
-    stayDate: row.room_charge_booking_date || currentSession?.business_date || todayISO(),
-    roomNumber: row.room_charge_room_number || '',
-    guestName: row.room_charge_guest_label || '',
-    query: row.room_charge_picker_query || '',
-  });
-
   useEffect(() => {
     if (typeof window === 'undefined') return;
     // One-way migration cleanup for the obsolete browser-side display snapshot.
@@ -584,6 +588,11 @@ export default function PosPage() {
       amount_received: tenderType === 'room_charge' ? '0' : tenderType === item.tender_type ? item.amount_received : '',
       reference_no: tenderType === item.tender_type ? item.reference_no : '',
       cash_apply_manual: tenderType === item.tender_type && item.cash_apply_manual,
+      ...(tenderType === item.tender_type ? {} : {
+        room_charge_room_number: '', room_charge_guest_label: '', room_charge_booking_snapshot_id: '',
+        room_charge_beds24_booking_id: '', room_charge_picker_query: '', manual_folio: false,
+        room_charge_bill_to: '', room_charge_note: '',
+      }),
       room_charge_booking_date: item.room_charge_booking_date || currentSession?.business_date || todayISO(),
       room_charge_service_date: item.room_charge_service_date || currentSession?.business_date || todayISO(),
       room_charge_order_source: tenderType === 'room_charge' ? (orderType === 'room_service' ? 'room_service' : 'restaurant') : item.room_charge_order_source,
@@ -624,15 +633,13 @@ export default function PosPage() {
     setTableLabel(booking.room_number || 'Room Service');
     setGuestName(booking.guest_label || booking.guest_name || '');
     setSeatCount('');
-    setPayments((prev) => prev.map((row) => row.tender_type === 'room_charge' ? { ...row, ...roomChargeFieldsForBooking(booking), room_charge_order_source: 'room_service' } : row));
     setTerminalScreen('order');
     setNotice(`Room service order set for ${booking.room_number} · ${booking.guest_label || booking.guest_name || 'Guest'}.`);
   }
   function addRemainingTender(tenderType) {
-    const remaining = Math.max(num(paymentSummary.remaining, 0), 0);
-    const amount = remaining > 0 ? remaining : cartTotals.total;
+    if (!canAddRemaining) return;
+    const amount = splitRemaining;
     const nextIndex = payments.length;
-    const roomBooking = tenderType === 'room_charge' ? currentRoomServiceBooking : null;
     setPayments((prev) => [...prev, {
       ...emptyPayment(amount, tenderType === 'cash' ? currentRegister?.accounting_financial_account_id || '' : ''),
       tender_type: tenderType,
@@ -640,7 +647,6 @@ export default function PosPage() {
       room_charge_booking_date: currentSession?.business_date || todayISO(),
       room_charge_service_date: currentSession?.business_date || todayISO(),
       room_charge_order_source: tenderType === 'room_charge' ? (orderType === 'room_service' ? 'room_service' : 'restaurant') : 'room_service',
-      ...roomChargeFieldsForBooking(roomBooking),
     }]);
     setPaymentPad({ paymentIndex: nextIndex, target: tenderType === 'room_charge' ? 'amount_applied' : 'amount_received' });
   }
@@ -829,14 +835,14 @@ export default function PosPage() {
     if (!cart.length) return setError('Add at least one item to the cart.');
     const missingReference = findMissingTransactionReference(payments);
     if (missingReference) return setError(`Enter the ${TENDER_LABELS[missingReference.tender_type] || 'payment'} transaction reference before taking payment.`);
-    const missingRoomChargeContext = payments.find((row) => row.tender_type === 'room_charge' && !String(row.room_charge_booking_snapshot_id || row.room_charge_room_number || row.room_charge_guest_label || '').trim());
-    if (missingRoomChargeContext) return setError('Select a room or guest before completing a room charge.');
     if (!browserOnline) {
       const draft = saveCurrentOfflineDraft('payment-blocked-offline');
       return setError(draft
         ? 'POS connection is offline. The cart was saved locally, but payment and room-charge posting must wait until the server is reachable.'
         : 'POS is offline and the cart could not be saved to this device. Keep this screen open; do not accept payment or assume the order is recorded.');
     }
+    if (payments.some((row) => !canSendCheckoutFolio(row, inHouseBookings, canManageCheckout))) return setError(ROOM_BOOKING_REQUIRED);
+    if (payments.length > 1 && payments.some((row) => num(row.amount_applied) <= 0)) return setError('Each payment needs an amount. Enter the amount or remove the unused payment.');
     if (Math.abs(totalApplied - cartTotals.total) > 0.01) return setError('Applied payment must equal cart total.');
     try {
       const order = await saveOrUpdateOrder();
@@ -1137,30 +1143,25 @@ export default function PosPage() {
   }
   function applyRoomChargeBooking(index, snapshotId) {
     const booking = inHouseBookings.find((row) => String(row.id) === String(snapshotId));
-    setPayments((prev) => prev.map((row, idx) => {
-      if (idx !== index) return row;
-      if (!booking) return { ...row, room_charge_booking_snapshot_id: '', room_charge_room_number: '', room_charge_guest_label: '', room_charge_beds24_booking_id: '' };
-      return {
-        ...row,
-        room_charge_booking_snapshot_id: String(booking.id),
-        room_charge_booking_date: booking.stay_date || row.room_charge_booking_date,
-        room_charge_room_number: booking.room_number || '',
-        room_charge_guest_label: booking.guest_label || booking.guest_name || '',
-        room_charge_beds24_booking_id: booking.beds24_booking_id || '',
-      };
-    }));
+    if (!booking) return;
+    setError((current) => current === ROOM_BOOKING_REQUIRED ? '' : current);
+    setPayments((prev) => prev.map((row, idx) => idx === index && row.tender_type === 'room_charge'
+      ? { ...row, ...roomChargeFieldsForBooking(booking), manual_folio: false }
+      : row));
   }
-  function smartPickRoomChargeBooking(index) {
-    const row = payments[index];
-    const booking = pickRoomChargeBooking(inHouseBookings, {
-      stayDate: row?.room_charge_booking_date || currentSession?.business_date || todayISO(),
-      roomNumber: row?.room_charge_room_number || '',
-      guestName: row?.room_charge_guest_label || '',
-      query: row?.room_charge_picker_query || '',
-    });
-    if (!booking?.id) return setError('No close booking match found for this room charge.');
-    applyRoomChargeBooking(index, booking.id);
-    setNotice(`Matched room ${booking.room_number} for folio posting.`);
+  function clearRoomChargeBooking(index) {
+    setPayments((prev) => prev.map((row, idx) => idx === index ? {
+      ...row, room_charge_booking_snapshot_id: '', room_charge_room_number: '', room_charge_guest_label: '',
+      room_charge_beds24_booking_id: '', room_charge_picker_query: '', manual_folio: false,
+      room_charge_booking_date: bookingDate, room_charge_service_date: bookingDate,
+      room_charge_bill_to: '', room_charge_note: '',
+    } : row));
+  }
+  function editManualRoomCharge(index, key, value) {
+    if (!canManageCheckout) return;
+    setPayments((prev) => prev.map((row, idx) => idx === index && !row.room_charge_booking_snapshot_id
+      ? { ...row, [key]: value, manual_folio: true }
+      : row));
   }
   function applyPayPad(key) {
     setPayments((prev) => prev.map((row, idx) => {
@@ -1430,9 +1431,13 @@ export default function PosPage() {
               {totalChange > 0 && <div><span>Change due</span><strong>{money(totalChange)}</strong></div>}
               {folioApplied > 0 && <div><span>To room folio</span><strong>{money(folioApplied)}</strong></div>}
             </div>
-            {payments.map((row, idx) => <section key={idx} className="payment-row-card checkout-tender-row" aria-label={`Payment ${idx + 1}`}>
+            {payments.map((row, idx) => {
+              const selectedFolio = selectedCheckoutFolio(row, inHouseBookings);
+              const roomQuery = row.room_charge_picker_query || '';
+              const matchingFolios = findCheckoutFolios(inHouseBookings, roomQuery);
+              return <section key={idx} className="payment-row-card checkout-tender-row" aria-label={`Payment ${idx + 1}`}>
               <div className="checkout-tender-head">
-                <h3>{payments.length > 1 ? `Payment ${idx + 1}` : 'Payment method'}</h3>
+                <h3>{payments.length > 1 ? `Payment ${idx + 1} · ${TENDER_LABELS[row.tender_type]}` : 'Payment method'}</h3>
                 {payments.length > 1 && <button type="button" className="secondary" onClick={() => removePaymentRow(idx)}>Remove</button>}
               </div>
               <div className="checkout-tender-fields">
@@ -1443,27 +1448,68 @@ export default function PosPage() {
               </div>
               <div className="checkout-tender-actions">
                 {payments.length === 1 && <button type="button" className="secondary checkout-fill" onClick={() => fillSingleTenderAmount(idx, row.tender_type === 'cash')}>{row.tender_type === 'cash' ? 'Exact cash' : 'Apply order total'}</button>}
-                <details className="checkout-disclosure">
-                  <summary>{tenderRequiresTransactionReference(row.tender_type) ? 'Settlement routing' : 'Reference and routing'}</summary>
+                {(canManageCheckout || !tenderRequiresTransactionReference(row.tender_type)) && <details className="checkout-disclosure">
+                  <summary>{canManageCheckout ? (tenderRequiresTransactionReference(row.tender_type) ? 'Settlement routing' : 'Reference and routing') : 'Optional reference'}</summary>
                   <div className="checkout-tender-fields">
                     {!tenderRequiresTransactionReference(row.tender_type) && <label className="field">Reference<input value={row.reference_no || ''} onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>}
-                    {row.tender_type !== 'room_charge' && <label className="field">Settlement Account<input value={row.accounting_financial_account_id || ''} onChange={(e) => setPaymentField(idx, 'accounting_financial_account_id', e.target.value)} placeholder={row.tender_type === 'cash' ? String(currentRegister?.accounting_financial_account_id || '') : (TENDER_ACCOUNT_HINTS[row.tender_type] || 'Mapped account')} /></label>}
+                    {canManageCheckout && row.tender_type !== 'room_charge' && <label className="field">Settlement Account<input value={row.accounting_financial_account_id || ''} onChange={(e) => setPaymentField(idx, 'accounting_financial_account_id', e.target.value)} placeholder={row.tender_type === 'cash' ? String(currentRegister?.accounting_financial_account_id || '') : (TENDER_ACCOUNT_HINTS[row.tender_type] || 'Mapped account')} /></label>}
                   </div>
-                </details>
+                </details>}
               </div>
-              {row.tender_type === 'room_charge' && <div className="room-charge-compact"><div className="room-charge-search-row"><label className="field">Room or Guest<input value={row.room_charge_picker_query || ''} onChange={(e) => setPaymentField(idx, 'room_charge_picker_query', e.target.value)} placeholder="Room, guest, or booking" /></label><button type="button" className="secondary" onClick={() => smartPickRoomChargeBooking(idx)}>Best Match</button></div><div className="form-grid"><label className="field">Service Type<select value={row.room_charge_service_type || 'room_service'} onChange={(e) => setPaymentField(idx, 'room_charge_service_type', e.target.value)}>{ROOM_CHARGE_SERVICE_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="field">Stay Date<input type="date" value={row.room_charge_booking_date || currentSession?.business_date || todayISO()} onChange={(e) => setPaymentField(idx, 'room_charge_booking_date', e.target.value)} /></label><label className="field">Room Number<input value={row.room_charge_room_number || ''} onChange={(e) => setPaymentField(idx, 'room_charge_room_number', e.target.value)} /></label><label className="field">Guest / Booking<input value={row.room_charge_guest_label || ''} onChange={(e) => setPaymentField(idx, 'room_charge_guest_label', e.target.value)} /></label><label className="field">In-House Booking<select value={row.room_charge_booking_snapshot_id || ''} onChange={(e) => applyRoomChargeBooking(idx, e.target.value)}><option value="">Manual / no snapshot</option>{inHouseBookings.map((booking) => <option key={booking.id} value={booking.id}>{booking.room_number} · {booking.guest_label || booking.guest_name || 'Guest'} · {booking.stay_date}</option>)}</select></label><label className="field">Bill To<input value={row.room_charge_bill_to || ''} onChange={(e) => setPaymentField(idx, 'room_charge_bill_to', e.target.value)} /></label></div><div className="row wrap room-charge-matches">{getRoomChargeMatches(row).slice(0, 3).map((booking) => <button key={booking.id} type="button" className="secondary" onClick={() => applyRoomChargeBooking(idx, booking.id)}>{booking.room_number} · {booking.guest_label || booking.guest_name || 'Guest'}</button>)}</div><label className="field">Room Charge Note<textarea value={row.room_charge_note || ''} onChange={(e) => setPaymentField(idx, 'room_charge_note', e.target.value)} /></label></div>}
-            </section>)}
+              {row.tender_type === 'room_charge' && <div className="checkout-folio">
+                <h4>Who should we charge?</h4>
+                {selectedFolio ? <div className="checkout-folio-confirm" role="status">
+                  <div><span>Booking confirmed for this charge</span><strong>Room {selectedFolio.room_number} · {selectedFolio.guest_label || selectedFolio.guest_name}</strong><small>Stay date {selectedFolio.stay_date} · Charge will be sent to the guest folio.</small></div>
+                  <button type="button" className="secondary" onClick={() => clearRoomChargeBooking(idx)}>Change booking</button>
+                </div> : <>
+                  {row.room_charge_booking_snapshot_id && <div className="checkout-folio-recovery" role="status">
+                    <p>The previous booking is not verified for this shift. Select it again or choose a different booking.</p>
+                    <button type="button" className="secondary" onClick={() => clearRoomChargeBooking(idx)}>Clear previous booking</button>
+                  </div>}
+                  {bookingStatus === 'ready' && <>
+                    <label className="field">Find an in-house room or guest<input type="search" value={roomQuery} onChange={(e) => setPaymentField(idx, 'room_charge_picker_query', e.target.value)} placeholder="Room number or guest name" /></label>
+                    {!roomQuery.trim() && <p className="checkout-folio-hint">Search bookings for {bookingDate}. Ask Reception to verify the guest if the booking is missing.</p>}
+                    {roomQuery.trim() && matchingFolios.length === 0 && <p role="status" className="checkout-folio-hint">No matching in-house booking. Check the spelling or room number, refresh the list, or ask Reception before charging.</p>}
+                    {matchingFolios.length > 0 && <ul className="checkout-folio-results" aria-label="Matching in-house bookings">
+                      {matchingFolios.map((booking) => <li key={booking.id}>
+                        <button type="button" className="secondary" onClick={() => applyRoomChargeBooking(idx, booking.id)}>
+                          <strong>Room {booking.room_number} · {booking.guest_label || booking.guest_name}</strong><span>Use booking</span>
+                        </button>
+                      </li>)}
+                    </ul>}
+                  </>}
+                  {bookingStatus !== 'ready' && <p role="status" className="checkout-folio-hint">{bookingStatus === 'loading' ? 'Checking in-house bookings…' : bookingStatus === 'offline' ? 'Offline. Save the order for later; a room charge needs a connection.' : 'Bookings are temporarily unavailable. Retry, or ask Reception to check before charging.'}</p>}
+                  {bookingStatus !== 'loading' && bookingStatus !== 'offline' && <button type="button" className="secondary checkout-folio-refresh" onClick={() => setBookingRetry((n) => n + 1)}>Refresh bookings</button>}
+                </>}
+                {canManageCheckout && <details className="checkout-disclosure checkout-folio-manager">
+                  <summary>Supervisor folio details</summary>
+                  {!row.room_charge_booking_snapshot_id && <>
+                    <p>Only use a manual folio after Reception confirms the guest and room.</p>
+                    <div className="checkout-tender-fields">
+                      <label className="field">Verified room number<input value={row.room_charge_room_number || ''} onChange={(e) => editManualRoomCharge(idx, 'room_charge_room_number', e.target.value)} /></label>
+                      <label className="field">Verified guest name<input value={row.room_charge_guest_label || ''} onChange={(e) => editManualRoomCharge(idx, 'room_charge_guest_label', e.target.value)} /></label>
+                      <label className="field">Stay date<input type="date" value={row.room_charge_booking_date || bookingDate} onChange={(e) => editManualRoomCharge(idx, 'room_charge_booking_date', e.target.value)} /></label>
+                    </div>
+                  </>}
+                  <div className="checkout-tender-fields">
+                    <label className="field">Service type<select value={row.room_charge_service_type || 'room_service'} onChange={(e) => setPaymentField(idx, 'room_charge_service_type', e.target.value)}>{ROOM_CHARGE_SERVICE_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+                    <label className="field">Bill to<input value={row.room_charge_bill_to || ''} onChange={(e) => setPaymentField(idx, 'room_charge_bill_to', e.target.value)} /></label>
+                    <label className="field">Folio note<textarea value={row.room_charge_note || ''} onChange={(e) => setPaymentField(idx, 'room_charge_note', e.target.value)} /></label>
+                  </div>
+                </details>}
+              </div>}
+            </section>;
+            })}
             <div className="checkout-extras">
               <details className="checkout-disclosure">
                 <summary>{payments.length === 1 ? 'Split payment' : 'Add payment method'}</summary>
-                <p>Apply the first payment, then choose how to cover the rest.</p>
-                <div className="row wrap checkout-split-actions">
-                  <button type="button" className="secondary" onClick={() => addRemainingTender('cash')}>Cash remaining</button>
-                  <button type="button" className="secondary" onClick={() => addRemainingTender('gcash')}>GCash remaining</button>
-                  <button type="button" className="secondary" onClick={() => addRemainingTender('card')}>Card remaining</button>
-                  <button type="button" className="secondary" onClick={() => addRemainingTender('room_charge')}>Room charge</button>
-                  <button type="button" className="secondary" onClick={addPaymentRow}>Add blank tender</button>
-                </div>
+                <p>{canAddRemaining ? <><strong>{money(splitRemaining)}</strong> still to collect. Choose how to apply the rest.</> : paymentSummary.balanced ? 'The total is covered. To split it, lower the amount applied on the current payment.' : 'Enter the amount applied to the first payment to see how much is left.'}</p>
+                {canAddRemaining && <div className="checkout-split-choices">
+                  {TENDERS.map((tender) => <button key={tender} type="button" className="secondary" onClick={() => addRemainingTender(tender)}>
+                    <span>{TENDER_LABELS[tender]}</span><strong>{money(splitRemaining)}</strong>
+                  </button>)}
+                </div>}
+                <button type="button" className="secondary checkout-manual-split" onClick={addPaymentRow}>Enter another payment manually</button>
               </details>
               <details className="checkout-disclosure">
                 <summary>Number pad</summary>
@@ -1490,9 +1536,9 @@ export default function PosPage() {
           <div className="payment-terminal-actions">
             {!!error && <p className="error-text" role="alert">{error}</p>}
             <p className="checkout-balance" aria-live="polite">
-              {paymentSummary.balanced ? (missingTransactionReference ? `Enter the ${TENDER_LABELS[missingTransactionReference.tender_type] || 'payment'} transaction reference` : 'Amount applied in full') : paymentSummary.remaining > 0 ? `${money(paymentSummary.remaining)} left to apply` : `${money(-paymentSummary.remaining)} over the order total`}
+              {paymentSummary.balanced ? (missingTransactionReference ? `Enter the ${TENDER_LABELS[missingTransactionReference.tender_type] || 'payment'} transaction reference` : missingCheckoutFolio ? 'Verify the guest booking to continue' : emptySplitPayment ? 'Enter amounts for all payments or remove an unused payment' : 'Amount applied in full') : paymentSummary.remaining > 0 ? `${money(paymentSummary.remaining)} left to apply` : `${money(-paymentSummary.remaining)} over the order total`}
             </p>
-            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={!paymentSummary.balanced || !!missingTransactionReference}><span>{folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
+            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={!paymentSummary.balanced || !!missingTransactionReference || missingCheckoutFolio || emptySplitPayment}><span>{folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
           </div>
         </div>
       </div>}

@@ -1,6 +1,6 @@
 # POS Training — trainer guide
 
-This is a separate practice application building the POS screens reviewed at source revision `160d766eb6a7cda9f4578df30269380663c29913`. It uses the actual POS screens and business rules with fictional records. It does not contact Accounting, Inventory, Operations, Beds24 or payment services. Normal integration health is a labelled training fixture; it is not a live connectivity result. Kitchen refreshes use a participant-bound local stream.
+This is a separate practice application building the POS screens reviewed at source revision `697a44cd7b01154b17e346aeeb5b78b11630859e`. It uses the actual POS screens and business rules with fictional records. It does not contact Accounting, Inventory, Operations, Beds24 or payment services. Normal integration health is a labelled training fixture; it is not a live connectivity result. Kitchen refreshes use a participant-bound local stream.
 
 ## Set up the computer
 

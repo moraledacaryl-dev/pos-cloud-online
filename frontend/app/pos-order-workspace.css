@@ -488,3 +488,69 @@
   cursor: not-allowed;
 }
 .pos-page-root .cashier-checkout .checkout-transaction-reference { grid-column: 1 / -1; }
+
+/* A split is organized around the remaining amount, and a verified folio
+   reads as one choice and confirmation rather than a duplicate guest form. */
+.cashier-checkout .checkout-split-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+  margin: 9px 0;
+}
+.pos-page-root .cashier-checkout .checkout-split-choices button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 8px 10px;
+  color: #1d46b5;
+  background: #f1f5ff;
+  border-color: #d8e3fd;
+  text-align: left;
+}
+.cashier-checkout .checkout-split-choices button strong { font-variant-numeric: tabular-nums; }
+.cashier-checkout .checkout-manual-split { margin: 0 0 10px; }
+.cashier-checkout .checkout-folio {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 13px;
+  border: 1px solid #dbe5f7;
+  border-radius: 9px;
+  background: #f7faff;
+}
+.cashier-checkout .checkout-folio h4 { margin: 0; font-size: 1rem; color: #111827; }
+.cashier-checkout .checkout-folio-hint,
+.cashier-checkout .checkout-folio-recovery p { margin: 0; color: #526079; line-height: 1.4; font-size: .84rem; }
+.cashier-checkout .checkout-folio-recovery { display: grid; gap: 5px; justify-items: start; }
+.cashier-checkout .checkout-folio-results { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.pos-page-root .cashier-checkout .checkout-folio-results button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+}
+.cashier-checkout .checkout-folio-results button strong { overflow-wrap: anywhere; }
+.cashier-checkout .checkout-folio-results button span { color: #1d46b5; font-size: .8rem; font-weight: 680; flex: 0 0 auto; }
+.cashier-checkout .checkout-folio-refresh { justify-self: start; }
+.cashier-checkout .checkout-folio-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  border-radius: 8px;
+  padding: 12px;
+  background: #e7efff;
+  color: #183776;
+}
+.cashier-checkout .checkout-folio-confirm > div { display: grid; gap: 4px; min-width: 0; }
+.cashier-checkout .checkout-folio-confirm strong { font-size: 1rem; overflow-wrap: anywhere; }
+.cashier-checkout .checkout-folio-confirm span,
+.cashier-checkout .checkout-folio-confirm small { font-size: .78rem; }
+.cashier-checkout .checkout-folio-manager .checkout-tender-fields { margin: 8px 0; }

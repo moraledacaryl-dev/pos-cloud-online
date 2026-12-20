@@ -118,7 +118,7 @@ test('room charges retain guest booking and service context without pretending c
   assert.deepEqual(charge, {
     tender_type: 'room_charge',
     amount_applied: 345,
-    amount_received: 0,
+    amount_received: null,
     reference_no: 'folio-5',
     accounting_financial_account_id: null,
     room_charge_service_type: 'signed_from_cafe',
@@ -145,7 +145,8 @@ test('room charge defaults to shift date and correct service source', () => {
   assert.equal(charge.room_charge_service_date, '2026-12-31');
   assert.equal(charge.room_charge_order_source, 'room_service');
   assert.equal(charge.room_charge_service_type, 'room_service');
-  assert.equal(charge.amount_received, 0);
+  // Folio is not cash received; the server records zero when this is null.
+  assert.equal(charge.amount_received, null);
   const [cafeCharge] = buildPaymentWritePayload({
     orderType: 'dine_in', currentSession: null, businessDate: '2027-01-01',
     payments: [{ tender_type: 'room_charge', amount_applied: '125' }],

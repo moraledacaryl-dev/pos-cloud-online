@@ -1,5 +1,5 @@
 {
-  "production_commit": "160d766eb6a7cda9f4578df30269380663c29913",
+  "production_commit": "697a44cd7b01154b17e346aeeb5b78b11630859e",
   "protected_files": {
     "backend/app/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "backend/app/api/__init__.py": "1812c9f21af10da4481b98c7c75641bcf578a768eb547cc6dbdf5beede716922",
@@ -71,7 +71,7 @@
     "frontend/app/kitchen/page.js": "500d6daa80a1d2fc3943d1a14d2701186af666052b62531aa1335b86dbc8e783",
     "frontend/app/orders/page.js": "8d3ecb19106dca64f8ae5c8374d253eea03b9c02e00e1478fa5ea97d0413ef4c",
     "frontend/app/room-charges/page.js": "55346e660ae23ff8dba1a1a87af89890e9046e9cf204f77dd912c6e27cdcd08c",
-    "frontend/lib/posPayloads.mjs": "7a6b2536d8c330e602a8b8af32cb579584109d9e1e76959aa9e37024623704cd",
+    "frontend/lib/posPayloads.mjs": "c5fc1b94cf7a088880a2b6f6c4de416620125888dbf850ba54b9267afc02ee63",
     "frontend/lib/posWorkspace.mjs": "f2d623d2a4130376c610c1e9a6800a6fae2936999073d617f3d745bf18ab69c8"
   }
 }
