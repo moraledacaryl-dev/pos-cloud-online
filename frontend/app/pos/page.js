@@ -92,6 +92,8 @@ import {
   todayISO,
 } from '../../lib/posWorkspace.mjs';
 
+const ROOM_BOOKING_REQUIRED = 'Choose a verified in-house booking before sending a room charge.';
+
 export default function PosPage() {
   const { user } = useCurrentUser();
   const searchParams = useSearchParams();
@@ -839,7 +841,7 @@ export default function PosPage() {
         ? 'POS connection is offline. The cart was saved locally, but payment and room-charge posting must wait until the server is reachable.'
         : 'POS is offline and the cart could not be saved to this device. Keep this screen open; do not accept payment or assume the order is recorded.');
     }
-    if (payments.some((row) => !canSendCheckoutFolio(row, inHouseBookings, canManageCheckout))) return setError('Choose a verified in-house booking before sending a room charge.');
+    if (payments.some((row) => !canSendCheckoutFolio(row, inHouseBookings, canManageCheckout))) return setError(ROOM_BOOKING_REQUIRED);
     if (payments.length > 1 && payments.some((row) => num(row.amount_applied) <= 0)) return setError('Each payment needs an amount. Enter the amount or remove the unused payment.');
     if (Math.abs(totalApplied - cartTotals.total) > 0.01) return setError('Applied payment must equal cart total.');
     try {
@@ -1142,6 +1144,7 @@ export default function PosPage() {
   function applyRoomChargeBooking(index, snapshotId) {
     const booking = inHouseBookings.find((row) => String(row.id) === String(snapshotId));
     if (!booking) return;
+    setError((current) => current === ROOM_BOOKING_REQUIRED ? '' : current);
     setPayments((prev) => prev.map((row, idx) => idx === index && row.tender_type === 'room_charge'
       ? { ...row, ...roomChargeFieldsForBooking(booking), manual_folio: false }
       : row));

@@ -180,6 +180,7 @@ test('cashier explicitly picks the correct verified folio after no match, with d
   await expect(dialog.getByRole('button', { name: /Inactive Guest/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: /^Room 302 · Demo Guest/ }).click();
   await expect(dialog.getByText('Booking confirmed for this charge')).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
   await expect(pay).toBeEnabled();
   await dialog.getByRole('button', { name: 'Change booking', exact: true }).click();
   await expect(pay).toBeDisabled();
