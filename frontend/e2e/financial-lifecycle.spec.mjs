@@ -61,8 +61,10 @@ test('exact cash settles the displayed total when tax and service have fractiona
   await page.getByPlaceholder('Search menu').fill('CI Rounding Test Item');
   await page.locator('.order-item-card').filter({ hasText: 'CI Rounding Test Item' }).click();
   await page.getByRole('dialog', { name: 'Configure menu item' }).getByRole('button', { name: 'Add to Order', exact: true }).click();
+  const reviewOrder = page.getByRole('button', { name: /^Review order/ });
+  if (await reviewOrder.isVisible()) await reviewOrder.click();
   await expect(page.locator('.order-cart-panel').getByRole('button', { name: 'Pay ₱122.05', exact: true })).toBeVisible();
-  await page.locator('.order-primary-actions').getByRole('button', { name: 'Pay', exact: true }).click();
+  await page.locator('.order-cart-panel').getByRole('button', { name: /^Pay / }).click();
   await page.getByRole('button', { name: 'Exact cash', exact: true }).click();
   const paidResponse = page.waitForResponse((response) => /\/api\/orders\/\d+\/pay$/.test(response.url()) && response.request().method() === 'POST');
   await page.locator('.payment-terminal-modal .pos-pay-button').click();

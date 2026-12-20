@@ -73,8 +73,10 @@ import {
   TENDER_LABELS,
   TENDERS,
   calculateCartTotals,
+  editCheckoutPaymentField,
   elapsedLabel,
   emptyPayment,
+  findMissingTransactionReference,
   groupPriceLabel,
   isMapVisualElement,
   itemPhotoUrl,
@@ -85,6 +87,7 @@ import {
   serviceLabel,
   tableKey,
   tableValue,
+  tenderRequiresTransactionReference,
   todayISO,
 } from '../../lib/posWorkspace.mjs';
 
@@ -113,6 +116,20 @@ export default function PosPage() {
   const [mapDraftBaseline, setMapDraftBaseline] = useState(null);
   const [terminalLayout, setTerminalLayout] = useState('map-wide');
   const [terminalScreen, setTerminalScreen] = useState('spaces');
+  const [orderPane, setOrderPane] = useState('menu');
+  const cartHeadingRef = useRef(null);
+  const menuPanelRef = useRef(null);
+  useEffect(() => {
+    if (terminalScreen !== 'order') setOrderPane('menu');
+  }, [terminalScreen]);
+
+  function showOrderPane(pane) {
+    setOrderPane(pane);
+    requestAnimationFrame(() => {
+      if (pane === 'cart') cartHeadingRef.current?.focus();
+      else menuPanelRef.current?.focus();
+    });
+  }
   const [serviceQueueView, setServiceQueueView] = useState('priority');
   const [orderType, setOrderType] = useState('dine_in');
   const [seatCount, setSeatCount] = useState('');
@@ -287,14 +304,6 @@ export default function PosPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
-  useEffect(() => {
-    if (!paymentOpen || typeof window === 'undefined') return undefined;
-    const timer = window.setTimeout(() => {
-      document.querySelector('.payment-terminal-modal input:not([disabled])')?.focus();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [paymentOpen]);
-
   const categories = useMemo(() => ['Popular', 'All', ...Array.from(new Set(catalog.map((item) => item.category_name || 'Uncategorized')))], [catalog]);
   const filteredCatalog = useMemo(() => {
     if (selectedCategory === 'Popular') return rankCatalogItems(catalog.filter((item) => item.is_available !== false), { query: search, category: 'All' }).slice(0, 24);
@@ -372,12 +381,14 @@ export default function PosPage() {
     });
   }, [catalog, cart, pricingRules]);
   const cartTotals = useMemo(() => calculateCartTotals(cart), [cart]);
+  const orderItemCount = cart.reduce((total, line) => total + num(line.quantity), 0);
   const totalApplied = useMemo(() => payments.reduce((sum, row) => sum + num(row.amount_applied), 0), [payments]);
   const folioApplied = useMemo(() => payments.filter((row) => row.tender_type === 'room_charge').reduce((sum, row) => sum + num(row.amount_applied), 0), [payments]);
   const heldOrders = useMemo(() => orders.filter((row) => row.status === 'held' || row.status === 'draft'), [orders]);
   const selectedLine = useMemo(() => cart.find((row) => row.local_id === selectedLineId) || null, [cart, selectedLineId]);
   const totalChange = useMemo(() => payments.reduce((sum, row) => sum + Math.max(num(row.amount_received) - num(row.amount_applied), 0), 0), [payments]);
   const paymentSummary = useMemo(() => calculatePaymentModal(cartTotals.total, payments), [cartTotals.total, payments]);
+  const missingTransactionReference = findMissingTransactionReference(payments);
   const activePayment = payments[paymentPad.paymentIndex] || payments[0] || emptyPayment();
   const promoSuggestions = useMemo(() => getPromotionSuggestions(cart, orderType), [cart, orderType]);
   const tableStatus = useMemo(() => {
@@ -564,6 +575,35 @@ export default function PosPage() {
   function updateQty(localId, delta) { setCart((prev) => prev.map((row) => row.local_id === localId ? recalcLine({ ...row, quantity: Math.max(1, num(row.quantity) + delta) }) : row)); }
   function setQty(localId, qty) { updateLine(localId, { quantity: Math.max(1, num(qty, 1)) }); }
   function removeLine(localId) { setCart((prev) => prev.filter((row) => row.local_id !== localId)); if (selectedLineId === localId) setSelectedLineId(null); }
+  function selectTender(index, tenderType) {
+    setPayments((prev) => prev.map((item, i) => i === index ? {
+      ...item,
+      tender_type: tenderType,
+      // Switching method must not carry the previous clearing or drawer account.
+      accounting_financial_account_id: tenderType === 'cash' ? String(currentRegister?.accounting_financial_account_id || '') : (tenderType === item.tender_type ? item.accounting_financial_account_id : ''),
+      amount_received: tenderType === 'room_charge' ? '0' : tenderType === item.tender_type ? item.amount_received : '',
+      reference_no: tenderType === item.tender_type ? item.reference_no : '',
+      cash_apply_manual: tenderType === item.tender_type && item.cash_apply_manual,
+      room_charge_booking_date: item.room_charge_booking_date || currentSession?.business_date || todayISO(),
+      room_charge_service_date: item.room_charge_service_date || currentSession?.business_date || todayISO(),
+      room_charge_order_source: tenderType === 'room_charge' ? (orderType === 'room_service' ? 'room_service' : 'restaurant') : item.room_charge_order_source,
+    } : item));
+    setPaymentPad({ paymentIndex: index, target: tenderType === 'room_charge' ? 'amount_applied' : 'amount_received' });
+  }
+  function fillSingleTenderAmount(index, exactCash = false) {
+    setPayments((prev) => prev.length === 1 ? prev.map((row, i) => i === index ? {
+      ...row,
+      amount_applied: String(cartTotals.total),
+      ...(exactCash && row.tender_type === 'cash' ? { amount_received: String(cartTotals.total), cash_apply_manual: false } : {}),
+    } : row) : prev);
+  }
+  function removePaymentRow(index) {
+    setPayments((prev) => prev.length > 1 ? prev.filter((_, i) => i !== index) : prev);
+    setPaymentPad((prev) => ({
+      ...prev,
+      paymentIndex: prev.paymentIndex > index ? prev.paymentIndex - 1 : Math.min(prev.paymentIndex, Math.max(0, payments.length - 2)),
+    }));
+  }
   function addPaymentRow() { setPayments((prev) => [...prev, emptyPayment('', '')]); setPaymentPad((prev) => ({ ...prev, paymentIndex: payments.length })); }
   function roomChargeFieldsForBooking(booking) {
     if (!booking) return {};
@@ -690,6 +730,7 @@ export default function PosPage() {
   function openPaymentTerminal() {
     setError('');
     if (!cart.length) return setError('Add at least one item to the cart.');
+    setPaymentPad({ paymentIndex: 0, target: payments[0]?.tender_type === 'room_charge' ? 'amount_applied' : 'amount_received' });
     setPaymentOpen(true);
   }
 
@@ -786,6 +827,8 @@ export default function PosPage() {
     setError(''); setNotice('');
     if (!sessionId) return setError('Open or select a register session first.');
     if (!cart.length) return setError('Add at least one item to the cart.');
+    const missingReference = findMissingTransactionReference(payments);
+    if (missingReference) return setError(`Enter the ${TENDER_LABELS[missingReference.tender_type] || 'payment'} transaction reference before taking payment.`);
     const missingRoomChargeContext = payments.find((row) => row.tender_type === 'room_charge' && !String(row.room_charge_booking_snapshot_id || row.room_charge_room_number || row.room_charge_guest_label || '').trim());
     if (missingRoomChargeContext) return setError('Select a room or guest before completing a room charge.');
     if (!browserOnline) {
@@ -1087,7 +1130,11 @@ export default function PosPage() {
     resumeOrder(order.id).then(after).catch((e) => setError(e.message || 'Failed to resume held order.'));
   }
   function addQuickAmount(amount) { setPayments((prev) => prev.map((row, idx) => idx === paymentPad.paymentIndex ? { ...row, amount_received: String(amount), amount_applied: row.amount_applied || String(cartTotals.total) } : row)); }
-  function setPaymentField(index, key, value) { setPayments((prev) => prev.map((row, idx) => idx === index ? { ...row, [key]: value } : row)); }
+  function setPaymentField(index, key, value) {
+    setPayments((prev) => prev.map((row, idx) => idx === index
+      ? editCheckoutPaymentField(row, key, value, { singleTender: prev.length === 1, orderTotal: cartTotals.total })
+      : row));
+  }
   function applyRoomChargeBooking(index, snapshotId) {
     const booking = inHouseBookings.find((row) => String(row.id) === String(snapshotId));
     setPayments((prev) => prev.map((row, idx) => {
@@ -1118,7 +1165,8 @@ export default function PosPage() {
   function applyPayPad(key) {
     setPayments((prev) => prev.map((row, idx) => {
       if (idx !== paymentPad.paymentIndex) return row;
-      return { ...row, [paymentPad.target]: applyKeypadInput(row[paymentPad.target], key) };
+      const target = row.tender_type === 'room_charge' ? 'amount_applied' : paymentPad.target;
+      return editCheckoutPaymentField(row, target, applyKeypadInput(row[target], key), { singleTender: prev.length === 1, orderTotal: cartTotals.total });
     }));
   }
   function applyBarcode() {
@@ -1292,27 +1340,24 @@ export default function PosPage() {
         </section>
       )}
       {sessions.length > 0 && !currentSessionIsStale && terminalScreen === 'order' && (
-        <section className="pos-redesign order-terminal-screen">
-          <div className="order-topbar">
+        <section className="pos-redesign order-terminal-screen cashier-workspace">
+          <header className="order-topbar">
             <div className="order-nav-block">
-              <button type="button" className="secondary" onClick={returnToSpaces}>Spaces</button>
-              <button type="button" className="terminal-exit-link" onClick={exitTerminal}>Exit</button>
+              <button type="button" className="secondary" onClick={returnToSpaces}>‹ Spaces</button>
             </div>
-            <div className="order-context"><strong>{tableLabel || (needsTableAssignment ? 'Unassigned Order' : ORDER_TYPE_LABELS[orderType]) || 'New Order'}</strong><span>{needsTableAssignment ? 'Pay now, or assign table before holding' : (ORDER_TYPE_LABELS[orderType] || orderType)}{!needsTableAssignment && guestName ? ` · ${guestName}` : ''}{!needsTableAssignment && seatCount ? ` · ${seatCount} pax` : ''}{currentOrderNo ? ` · ${currentOrderNo}` : ''}</span></div>
-            <div className="order-status-strip">
-              <span className={`badge ${currentSession ? 'success' : 'warn'}`}>{currentSession ? currentSession.session_code : 'No session'}</span>
-              <span className={`badge ${browserOnline ? 'success' : 'warn'}`}>{browserOnline ? 'Online' : 'Offline draft'}</span>
-              <span className={`badge ${terminalHealthSummary.tone}`}>{terminalHealthSummary.label}</span>
-              {needsTableAssignment && <span className="badge warn">Needs table</span>}
-              {!!offlineDrafts.length && <span className="badge warn">{offlineDrafts.length} drafts</span>}
+            <div className="order-context">
+              <span className="cashier-context-label">{ORDER_TYPE_LABELS[orderType] || orderType}{currentOrderNo ? ` · ${currentOrderNo}` : ''}</span>
+              <h2>{tableLabel || (needsTableAssignment ? 'New dine-in order' : 'New order')}</h2>
             </div>
             <div className="order-primary-actions">
-              {needsTableAssignment && <button type="button" className="secondary assign-table-button" onClick={openAssignTablePrompt}>Assign Table</button>}
-              <button type="button" className="secondary" onClick={() => handleSaveDraft('held')}>Hold</button>
-              <button type="button" className="primary" onClick={openPaymentTerminal}>Pay</button>
               <details className="pos-tools-menu order-more-menu">
-                <summary>More</summary>
+                <summary>Order tools</summary>
                 <div className="pos-tools-panel">
+                  <div className="cashier-terminal-state" aria-label="Terminal status">
+                    <strong>{currentSession?.session_code || 'No session'}</strong>
+                    <span>{terminalHealthSummary.label}</span>
+                    {!!offlineDrafts.length && <span>{offlineDrafts.length} local drafts</span>}
+                  </div>
                   <button type="button" className="secondary" onClick={() => currentOrderId ? setTableAction({ open: true, mode: 'occupied', table: { area: activeArea, code: tableLabel }, order: { id: currentOrderId, guest_name: guestName, seat_count: seatCount }, groupName: '', pax: seatCount, targetTable: '' }) : setNotice('Save or hold the order once before transferring it.')}>Transfer Order</button>
                   <button type="button" className="secondary" onClick={openAssignTablePrompt}>Assign / Change Table</button>
                   <button type="button" className="secondary" onClick={() => setNotice('Choose the target order from Spaces, then use Merge from its action sheet.')}>Merge Orders</button>
@@ -1321,22 +1366,51 @@ export default function PosPage() {
                   <button type="button" className="secondary" onClick={openCustomerDisplay}>Open Customer Screen</button>
                   <button type="button" className="secondary" onClick={requestFullScreen}>Full Screen</button>
                   {renderOfflineDraftTools()}
+                  <button type="button" className="secondary" onClick={exitTerminal}>Exit POS</button>
                 </div>
               </details>
             </div>
-          </div>
-          <div className="order-workspace">
-            <nav className="order-category-rail">{categories.map((category) => <button key={category} type="button" className={selectedCategory === category ? 'active' : ''} onClick={() => setSelectedCategory(category)}>{category}</button>)}</nav>
-            <section className="order-items-panel" role="region" aria-label="Menu items" tabIndex={0}>
-              <div className="order-search-row"><label className="field">Search<input ref={searchRef} placeholder="Search menu" value={search} onChange={(e) => setSearch(e.target.value)} /></label><label className="field pos-code-field">Code<input ref={barcodeRef} value={barcode} onChange={(e) => setBarcode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' ? applyBarcode() : null} placeholder="Scan" /></label><button type="button" className="secondary" onClick={applyBarcode}>Add</button></div>
-              <div className="order-item-grid">{productGroups.map((group, index) => <button key={group.key} type="button" className={`order-item-card ${index < 6 && search ? 'search-priority-card' : ''} ${group.photo_url ? 'has-photo' : 'no-photo'} ${!group.is_available ? 'sold-out' : ''}`} disabled={!group.is_available} onClick={() => chooseProductGroup(group)}>{!group.is_available && <span className="sold-out-ribbon">Sold Out</span>}{!group.representative?.external_sku_id && <span className="local-only-ribbon">Local only</span>}{group.photo_url ? <img src={group.photo_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.remove(); }} /> : <span className={`item-photo-fallback menu-art-${menuIcon(group.representative?.category_name)}`}><PosIcon name={menuIcon(group.representative?.category_name)} /></span>}<span className="item-card-body"><strong>{group.label}</strong><span className="item-card-meta"><b>{groupPriceLabel(group)}</b>{!group.is_available ? 'Sold out' : group.availableItems.length > 1 ? `${group.availableItems.length} choices` : group.has_options ? 'Customize' : 'Tap to add'}</span></span></button>)}{!productGroups.length && <div className="card muted">No active items in this category.</div>}</div>
+          </header>
+          {error && !paymentOpen ? <div className="cashier-feedback cashier-error" role="alert">{error}</div> : null}
+          {!error && notice ? <div className="cashier-feedback" role="status">{notice}</div> : null}
+          {!error && !notice && browserOnline && terminalHealthSummary.tone !== 'success' && <div className="cashier-feedback cashier-warning" role="status">
+            <strong>{terminalHealthSummary.label}.</strong> {terminalHealthSummary.detail}
+          </div>}
+          <div className="order-workspace" data-order-pane={orderPane}>
+            <section id="order-menu-panel" ref={menuPanelRef} className="order-items-panel" role="region" aria-label="Menu items" tabIndex={0}>
+              <div className="cashier-panel-heading"><h3>Menu</h3></div>
+              <div className="order-search-row"><label className="field">Search<input ref={searchRef} placeholder="Search menu" value={search} onChange={(e) => setSearch(e.target.value)} /></label><label className="field pos-code-field">Code<input ref={barcodeRef} value={barcode} onChange={(e) => setBarcode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' ? applyBarcode() : null} placeholder="Scan" /></label><button type="button" className="secondary" onClick={applyBarcode}>Add by code</button></div>
+            <nav className="order-category-rail" aria-label="Menu categories">{categories.map((category) => <button key={category} type="button" className={selectedCategory === category ? 'active' : ''} aria-pressed={selectedCategory === category} onClick={() => setSelectedCategory(category)}>{category}</button>)}</nav>
+              <div className="order-item-grid">{productGroups.map((group, index) => <button key={group.key} type="button" className={`order-item-card ${index < 6 && search ? 'search-priority-card' : ''} ${group.photo_url ? 'has-photo' : 'no-photo'} ${!group.is_available ? 'sold-out' : ''}`} disabled={!group.is_available} onClick={() => chooseProductGroup(group)}>{!group.is_available && <span className="sold-out-ribbon">Sold Out</span>}{!group.representative?.external_sku_id && <span className="local-only-ribbon">Local only</span>}{group.photo_url ? <img src={group.photo_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.remove(); }} /> : <span className={`item-photo-fallback menu-art-${menuIcon(group.representative?.category_name)}`}><PosIcon name={menuIcon(group.representative?.category_name)} /></span>}<span className="item-card-body"><strong>{group.label}</strong><span className="item-card-meta"><b>{groupPriceLabel(group)}</b>{!group.is_available ? 'Sold out' : group.availableItems.length > 1 ? `${group.availableItems.length} choices` : group.has_options ? 'Customize' : <span aria-hidden="true" className="cashier-item-plus">+</span>}</span></span></button>)}{!productGroups.length && <div className="card muted">No active items in this category.</div>}</div>
             </section>
-            <aside className="order-cart-panel">
-              <div className={`cart-context-box ${needsTableAssignment ? 'needs-table' : ''}`}><strong>{tableLabel || (needsTableAssignment ? 'Assign table after items' : ORDER_TYPE_LABELS[orderType]) || 'Order'}</strong><span>{needsTableAssignment ? 'Required before hold, save, or leaving unpaid' : (guestName || 'Walk-in')}{!needsTableAssignment && seatCount ? ` · ${seatCount} pax` : ''}</span></div>
-              <div className="cart-lines-box" tabIndex={0} aria-label="Cart items">{cart.map((line) => <button key={line.local_id} type="button" className="calm-cart-line" onClick={() => openConfiguratorForLine(line)}><div><div className="cart-line-main"><span className="cart-line-qty">{num(line.quantity)}x</span><strong>{line.name}</strong></div>{lineDetailParts(line).map((part) => <span key={part} className="cart-line-detail">{part}</span>)}{num(line.discount_amount) > 0 && <span className="cart-line-detail discount">Less {money(line.discount_amount)}</span>}</div><strong className="cart-line-total">{money(Math.max(lineGross(line) - num(line.discount_amount), 0))}</strong></button>)}{!cart.length && <p className="muted">Tap an item to configure and add it.</p>}</div>
-              <div className="cart-total-box"><label className="field cart-note-field">Order Note<textarea rows="1" value={note} onChange={(e) => setNote(e.target.value)} /></label><div className="pos-summary-row"><span>Subtotal</span><strong>{money(cartTotals.subtotal)}</strong></div><div className="pos-summary-row"><span>Discount</span><strong>{money(cartTotals.discount)}</strong></div>{cartTotals.tax > 0 && <div className="pos-summary-row"><span>Tax</span><strong>{money(cartTotals.tax)}</strong></div>}{cartTotals.serviceCharge > 0 && <div className="pos-summary-row"><span>Service Charge</span><strong>{money(cartTotals.serviceCharge)}</strong></div>}<div className="pos-summary-row pos-summary-total"><span>Total</span><strong>{money(cartTotals.total)}</strong></div>{needsTableAssignment && <button type="button" className="secondary pos-pay-button" onClick={openAssignTablePrompt}>Assign Table</button>}<button type="button" className="primary pos-pay-button" onClick={openPaymentTerminal}>Pay {money(cartTotals.total)}</button></div>
+            <aside id="order-cart-panel" className="order-cart-panel" aria-labelledby="order-cart-title">
+              <div className="order-cart-heading"><div className="cashier-panel-heading"><h2 id="order-cart-title" ref={cartHeadingRef} tabIndex={-1}>Current order</h2></div><span className="cashier-item-count">{orderItemCount} {orderItemCount === 1 ? 'item' : 'items'}</span></div>
+              <div className={`cart-context-box ${needsTableAssignment ? 'needs-table' : ''}`}><strong>{tableLabel || (needsTableAssignment ? 'No table assigned' : ORDER_TYPE_LABELS[orderType]) || 'Order'}</strong><span>{needsTableAssignment ? 'Assign a table before holding or saving. Paying now does not require one.' : (guestName || 'Walk-in')}{!needsTableAssignment && seatCount ? ` · ${seatCount} pax` : ''}</span></div>
+              <div className="cart-lines-box" tabIndex={0} aria-label="Cart items">{cart.map((line) => <button key={line.local_id} type="button" className="calm-cart-line" onClick={() => openConfiguratorForLine(line)}><div><div className="cart-line-main"><span className="cart-line-qty">{num(line.quantity)}x</span><strong>{line.name}</strong></div>{lineDetailParts(line).map((part) => <span key={part} className="cart-line-detail">{part}</span>)}{num(line.discount_amount) > 0 && <span className="cart-line-detail discount">Less {money(line.discount_amount)}</span>}</div><strong className="cart-line-total">{money(Math.max(lineGross(line) - num(line.discount_amount), 0))}</strong></button>)}{!cart.length && <div className="cashier-empty-order"><strong>No items yet</strong><p>Select a dish or drink from the menu to start.</p></div>}</div>
+              <div className="cart-total-box">
+                <details className="cashier-order-note"><summary>{note ? 'Edit order note' : 'Add order note'}</summary><label className="field">Order note<textarea rows="2" value={note} onChange={(e) => setNote(e.target.value)} /></label></details>
+                {!!cart.length && (cartTotals.discount > 0 || cartTotals.tax > 0 || cartTotals.serviceCharge > 0) && <div className="cashier-order-breakdown">
+                  <div className="pos-summary-row"><span>Subtotal</span><strong>{money(cartTotals.subtotal)}</strong></div>
+                  {cartTotals.discount > 0 && <div className="pos-summary-row"><span>Discount</span><strong>{money(cartTotals.discount)}</strong></div>}
+                  {cartTotals.tax > 0 && <div className="pos-summary-row"><span>Tax</span><strong>{money(cartTotals.tax)}</strong></div>}
+                  {cartTotals.serviceCharge > 0 && <div className="pos-summary-row"><span>Service charge</span><strong>{money(cartTotals.serviceCharge)}</strong></div>}
+                </div>}
+                <div className="pos-summary-row pos-summary-total"><span>Order total</span><strong>{money(cartTotals.total)}</strong></div>
+                <button type="button" className="primary pos-pay-button" onClick={openPaymentTerminal} disabled={!cart.length}>Pay {money(cartTotals.total)} <span aria-hidden="true">→</span></button>
+                <div className="cashier-secondary-actions">
+                  {needsTableAssignment && <button type="button" className="secondary order-cart-assign" onClick={openAssignTablePrompt}>Assign table</button>}
+                  <button type="button" className="secondary" disabled={!cart.length} onClick={() => handleSaveDraft('held')}>Hold order</button>
+                </div>
+              </div>
             </aside>
           </div>
+          <nav className="order-pane-switch" aria-label="Order view">
+            {orderPane === 'cart' ? (
+              <button type="button" className="cashier-return-menu" aria-controls="order-menu-panel" onClick={() => showOrderPane('menu')}>‹ Back to menu</button>
+            ) : (
+              <button type="button" className="cashier-review-order" aria-controls="order-cart-panel" onClick={() => showOrderPane('cart')}><span>Review order <small>{orderItemCount} {orderItemCount === 1 ? 'item' : 'items'}</small></span><strong>{money(cartTotals.total)} <span aria-hidden="true">→</span></strong></button>
+            )}
+          </nav>
         </section>
       )}
       {assignTablePrompt.open && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Assign table" tabIndex={-1}><div className="modal-card modal-card-medium assign-table-modal"><div className="modal-header"><div><h2>Assign Table</h2><p className="muted">This dine-in order can be built first. Pay now if the guest is still here, or assign a table before holding, saving, or leaving it active.</p></div><button type="button" className="secondary" onClick={closeAssignTablePrompt}>Cancel</button></div><div className="modal-form stack-tight"><label className="field">Available Table<select value={assignTablePrompt.targetTable} onChange={(e) => setAssignTablePrompt((prev) => ({ ...prev, targetTable: e.target.value }))}><option value="">Choose table</option>{availableAssignmentTables.map((table) => <option key={table.id || tableValue(table)} value={tableValue(table)}>{table.area} · {table.code}{table.seats ? ` · ${table.seats} pax` : ''}</option>)}</select></label>{!availableAssignmentTables.length && <p className="error-text small">No available tables are configured. Add or free a table from Spaces first.</p>}<div className="pax-picker"><span className="small muted">Pax</span>{PAX_PRESETS.map((pax) => <button key={pax} type="button" className={String(assignTablePrompt.pax) === String(pax) ? 'active' : ''} onClick={() => setAssignTablePrompt((prev) => ({ ...prev, pax: String(pax) }))}>{pax}</button>)}</div><div className="form-grid"><label className="field">Guest Count<input type="number" min="0" value={assignTablePrompt.pax} onChange={(e) => setAssignTablePrompt((prev) => ({ ...prev, pax: e.target.value }))} /></label><label className="field">Group / Guest Name<input value={assignTablePrompt.groupName} onChange={(e) => setAssignTablePrompt((prev) => ({ ...prev, groupName: e.target.value }))} placeholder="Optional" /></label></div><div className="row wrap"><button type="button" className="primary" onClick={assignSelectedTable} disabled={!assignTablePrompt.targetTable}>Assign Table</button><button type="button" className="secondary" onClick={closeAssignTablePrompt}>Keep Ordering</button></div></div></div></div>}
@@ -1344,7 +1418,84 @@ export default function PosPage() {
       {mapManagerOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Service area map" tabIndex={-1}><div className="modal-card modal-card-wide map-manager-modal"><div className="modal-header"><div><span className="eyebrow">Layout editor</span><h2>Service Area Map</h2><p className="muted">Drag tables into place, select one to edit it, then save or discard the draft.</p></div><button type="button" className="secondary" onClick={discardMapLayout}>Discard & Close</button></div><div className="modal-form map-manager-body"><div className="spaces-area-tabs">{serviceAreas.filter((area) => !['Room Service', 'Takeout'].includes(area)).map((area) => <button key={area} type="button" className={activeArea === area ? 'active' : ''} onClick={() => setActiveArea(area)}>{area}</button>)}</div><div className={`hotel-map-surface map-manager-surface editing area-${activeArea.toLowerCase().replace(/\s+/g, '-')}`} onPointerMove={updateDraggingTable} onPointerUp={() => setMapEditor((prev) => ({ ...prev, draggingId: '' }))} onPointerLeave={() => setMapEditor((prev) => ({ ...prev, draggingId: '' }))}>{areaMapElements.map((element) => <button key={element.id || element.code} type="button" className={`map-visual-node editable ${element.shape || 'rectangle'} ${mapEditor.selectedId === element.id ? 'active' : ''}`} style={{ '--x': `${element.x}%`, '--y': `${element.y}%`, '--w': `${num(element.w, 118)}px`, '--h': `${num(element.h, 68)}px`, '--fill': element.fill_color || '#e5e7eb' }} onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); setMapEditor((prev) => ({ ...prev, selectedId: element.id, draggingId: element.id })); }} onClick={() => setMapEditor((prev) => ({ ...prev, selectedId: element.id }))} onKeyDown={handleMapItemKeyDown}><span>{element.code}</span></button>)}{areaTables.map((table) => <button key={table.id || table.code} type="button" className={`hotel-table-node ${table.shape} ${mapEditor.selectedId === table.id ? 'active' : ''}`} style={{ '--x': `${table.x}%`, '--y': `${table.y}%` }} onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); setMapEditor((prev) => ({ ...prev, selectedId: table.id, draggingId: table.id })); }} onClick={() => setMapEditor((prev) => ({ ...prev, selectedId: table.id }))} onKeyDown={handleMapItemKeyDown}><span>{table.shape === 'umbrella' ? '☂ ' : ''}{table.code}</span><small>{table.seats} pax</small></button>)}</div><div className="hotel-map-editor map-manager-fields"><div className="row wrap map-add-row"><button type="button" className="secondary" onClick={addMapTable}>Add Table</button><button type="button" className="secondary" onClick={duplicateSelectedMapItem} disabled={!selectedMapTable}>Duplicate</button><button type="button" className="secondary" onClick={() => selectedMapTable && updateMapTable(selectedMapTable.id, { x: Math.round(num(selectedMapTable.x, 50) / 5) * 5, y: Math.round(num(selectedMapTable.y, 50) / 5) * 5 })} disabled={!selectedMapTable}>Snap to Grid</button>{MAP_ELEMENT_SHAPES.slice(0, 6).map((shape) => <button key={shape} type="button" className="secondary" onClick={() => addMapElement(shape)}>Add {shape}</button>)}<button type="button" className="primary" onClick={saveMapLayout}>Save Map</button></div>{selectedMapTable ? <div className="hotel-map-editor-fields map-detail-fields"><label className="field">Name / Label<input value={selectedMapTable.code || ''} onChange={(e) => updateMapTable(selectedMapTable.id, { code: e.target.value })} /></label><label className="field">Area<select value={selectedMapTable.area || activeArea} onChange={(e) => updateMapTable(selectedMapTable.id, { area: e.target.value })}>{serviceAreas.filter((area) => !['Room Service', 'Takeout'].includes(area)).map((area) => <option key={area} value={area}>{area}</option>)}</select></label><label className="field">Kind<select value={isMapVisualElement(selectedMapTable) ? 'element' : 'table'} onChange={(e) => updateMapTable(selectedMapTable.id, e.target.value === 'element' ? { kind: 'element', seats: 0, w: selectedMapTable.w || 118, h: selectedMapTable.h || 68, fill_color: selectedMapTable.fill_color || '#e5e7eb' } : { kind: 'table', seats: selectedMapTable.seats || 4 })}><option value="table">Service table</option><option value="element">Visual element</option></select></label>{isMapVisualElement(selectedMapTable) ? <><label className="field">Shape<select value={selectedMapTable.shape || 'rectangle'} onChange={(e) => updateMapTable(selectedMapTable.id, { shape: e.target.value })}>{MAP_ELEMENT_SHAPES.map((shape) => <option key={shape} value={shape}>{shape}</option>)}</select></label><label className="field">Fill<input type="color" value={selectedMapTable.fill_color || '#e5e7eb'} onChange={(e) => updateMapTable(selectedMapTable.id, { fill_color: e.target.value })} /></label><label className="field">Width<input type="number" min="24" value={selectedMapTable.w || 118} onChange={(e) => updateMapTable(selectedMapTable.id, { w: num(e.target.value, 118) })} /></label><label className="field">Height<input type="number" min="8" value={selectedMapTable.h || 68} onChange={(e) => updateMapTable(selectedMapTable.id, { h: num(e.target.value, 68) })} /></label><div className="map-color-swatches">{MAP_ELEMENT_COLORS.map((color) => <button key={color} type="button" style={{ '--swatch': color }} className={selectedMapTable.fill_color === color ? 'active' : ''} onClick={() => updateMapTable(selectedMapTable.id, { fill_color: color })} />)}</div></> : <><label className="field">Seats<input type="number" min="1" value={selectedMapTable.seats || 1} onChange={(e) => updateMapTable(selectedMapTable.id, { seats: num(e.target.value, 1) })} /></label><label className="field">Shape<select value={selectedMapTable.shape || 'round'} onChange={(e) => updateMapTable(selectedMapTable.id, { shape: e.target.value })}>{TABLE_SHAPES.map((shape) => <option key={shape} value={shape}>{shape}</option>)}</select></label></>}<button type="button" className="danger" onClick={() => deleteMapTable(selectedMapTable.id)}>Delete selected</button><span className="small muted">Tip: use arrow keys to nudge the selected item.</span></div> : <p className="small muted">Tap an element on the map to edit it.</p>}</div></div></div></div>}
       {tableAction.open && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Table action" tabIndex={-1}><div className="modal-card modal-card-medium table-action-modal"><div className="modal-header"><div><h2>{tableAction.mode === 'occupied' ? [tableAction.table?.area, tableAction.table?.code].filter(Boolean).join(' · ') : tableAction.area || tableAction.table?.code || 'Service Context'}</h2><p className="muted">{tableAction.mode === 'occupied' ? 'This table has an active order.' : 'Start a new group quickly.'}</p></div><button type="button" className="secondary" onClick={() => setTableAction({ open: false, mode: '', table: null, order: null, groupName: '', pax: '', targetTable: '' })}>Cancel</button></div>{tableAction.mode === 'occupied' ? <div className="modal-form stack-tight"><button type="button" className="primary table-open-primary" onClick={() => openTableOrder(tableAction.order)}>Open Order</button><div className="transfer-box"><label className="field">Table tools<select value={tableAction.targetTable} onChange={(e) => setTableAction((prev) => ({ ...prev, targetTable: e.target.value }))}><option value="">Choose table</option>{(tableLayout.tables || []).filter((table) => !isMapVisualElement(table) && tableValue(table) !== tableValue(tableAction.table)).map((table) => <option key={table.id || tableValue(table)} value={tableValue(table)}>{table.area} · {table.code}</option>)}</select></label><p className="small muted">Transfer moves this order to an empty table. Merge combines it into the active order at the target table.</p><div className="row wrap"><button type="button" className="secondary" onClick={() => stageTransfer(tableAction.order, tableAction.targetTable)}>Transfer Order</button><button type="button" className="secondary" onClick={() => stageMerge(tableAction.order, tableAction.targetTable)}>Merge Orders</button></div></div></div> : <div className="modal-form stack-tight"><div className="pax-picker"><span className="small muted">Pax</span>{PAX_PRESETS.map((pax) => <button key={pax} type="button" className={String(tableAction.pax) === String(pax) ? 'active' : ''} onClick={() => setTableAction((prev) => ({ ...prev, pax: String(pax) }))}>{pax}</button>)}</div><div className="form-grid"><label className="field">Guest Count<input type="number" min="0" value={tableAction.pax} onChange={(e) => setTableAction((prev) => ({ ...prev, pax: e.target.value }))} /></label><label className="field">Group / Guest Name<input value={tableAction.groupName} onChange={(e) => setTableAction((prev) => ({ ...prev, groupName: e.target.value }))} placeholder="Optional" /></label></div><div className="row wrap"><button type="button" className="primary" onClick={confirmTableAction}>Continue to Order</button><button type="button" className="secondary" onClick={() => setTableAction({ open: false, mode: '', table: null, order: null, groupName: '', pax: '', targetTable: '' })}>Cancel</button></div></div>}</div></div>}
       {lineEditor.open && selectedLine && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit order line" tabIndex={-1}><div className="modal-card"><div className="modal-header"><div><h2>{selectedLine.name}</h2><p className="muted">{selectedLine.note || 'Cart line'}</p></div><button type="button" className="secondary" onClick={() => setLineEditor({ open: false, lineId: '' })}>Close</button></div><div className="modal-form stack-tight"><div className="quantity-picker"><button type="button" onClick={() => updateQty(selectedLine.local_id, -1)}>−</button><strong>{selectedLine.quantity}</strong><button type="button" onClick={() => updateQty(selectedLine.local_id, 1)}>+</button></div><div className="form-grid"><label className="field">Quantity<input type="number" min="1" value={selectedLine.quantity} onChange={(e) => setQty(selectedLine.local_id, e.target.value)} /></label><label className="field">Line Discount<input type="number" step="0.01" value={selectedLine.manual_discount_amount || ''} onChange={(e) => setManualDiscountForLine(selectedLine, e.target.value)} /></label></div><div className="line-discount-actions"><button type="button" className="secondary" onClick={() => applyEligibilityDiscount(selectedLine, 'Senior')}>Senior 20% · 1 dish</button><button type="button" className="secondary" onClick={() => applyEligibilityDiscount(selectedLine, 'PWD')}>PWD 20% · 1 dish</button><button type="button" className="secondary" onClick={() => clearEligibilityDiscount(selectedLine)}>Clear discount</button></div><label className="field">Item Note<textarea value={selectedLine.note || ''} onChange={(e) => updateLine(selectedLine.local_id, { note: e.target.value })} /></label><div className="row wrap"><button type="button" className="secondary" onClick={() => { removeLine(selectedLine.local_id); setLineEditor({ open: false, lineId: '' }); }}>Remove Line</button><button type="button" className="primary" onClick={() => setLineEditor({ open: false, lineId: '' })}>Done</button></div></div></div></div>}
-      {paymentOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Payment" tabIndex={-1}><div className="modal-card modal-card-wide payment-terminal-modal"><div className="modal-header"><div><h2>Payment</h2><p className="muted">{tableLabel || ORDER_TYPE_LABELS[orderType]} · {money(cartTotals.total)}</p></div><button type="button" className="secondary" onClick={() => setPaymentOpen(false)}>Close</button></div><div className="modal-form stack-tight">{!!error && <p className="error-text" role="alert">{error}</p>}<div className="cashier-display-grid"><div className="cashier-display-card"><div className="small muted">Due</div><div className="cashier-display-value">{money(cartTotals.total)}</div></div><div className="cashier-display-card"><div className="small muted">Applied</div><div className="cashier-display-value">{money(totalApplied)}</div></div><div className="cashier-display-card"><div className="small muted">Change</div><div className="cashier-display-value">{money(totalChange)}</div></div><div className="cashier-display-card"><div className="small muted">Folio Pending</div><div className="cashier-display-value">{money(folioApplied)}</div></div></div>{!paymentSummary.balanced && <div className="card warn"><strong>Payment Validation</strong><div className="small">Applied payments must equal {money(cartTotals.total)}.</div></div>}<div className="quick-tender-panel"><div><strong>Split Payment</strong><div className="small muted">Remaining: {money(paymentSummary.remaining > 0 ? paymentSummary.remaining : 0)}</div></div><div className="row wrap"><button type="button" className="secondary" onClick={() => addRemainingTender('cash')}>Cash remaining</button><button type="button" className="secondary" onClick={() => addRemainingTender('gcash')}>GCash remaining</button><button type="button" className="secondary" onClick={() => addRemainingTender('card')}>Card remaining</button><button type="button" className="secondary" onClick={() => addRemainingTender('room_charge')}>Room charge</button><button type="button" className="secondary" onClick={() => addQuickAmount(cartTotals.total)}>Exact cash</button></div></div>{payments.map((row, idx) => <div key={idx} className={`payment-row-card ${paymentPad.paymentIndex === idx ? 'active' : ''}`}><div className="form-grid-3"><label className="field">Tender<select value={row.tender_type} onChange={(e) => setPayments((prev) => prev.map((item, i) => i === idx ? { ...item, tender_type: e.target.value, accounting_financial_account_id: e.target.value === 'cash' ? String(currentRegister?.accounting_financial_account_id || '') : (e.target.value === 'room_charge' ? '' : item.accounting_financial_account_id), amount_received: e.target.value === 'room_charge' ? '0' : item.amount_received, room_charge_booking_date: item.room_charge_booking_date || currentSession?.business_date || todayISO(), room_charge_service_date: item.room_charge_service_date || currentSession?.business_date || todayISO(), room_charge_order_source: e.target.value === 'room_charge' ? (orderType === 'room_service' ? 'room_service' : 'restaurant') : item.room_charge_order_source } : item))}>{TENDERS.map((t) => <option key={t} value={t}>{TENDER_LABELS[t] || t}</option>)}</select></label><label className="field">Applied<input type="number" step="0.01" value={row.amount_applied} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_applied' })} onChange={(e) => setPaymentField(idx, 'amount_applied', e.target.value)} /></label><label className="field">Received<input type="number" step="0.01" disabled={row.tender_type === 'room_charge'} value={row.amount_received} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_received' })} onChange={(e) => setPaymentField(idx, 'amount_received', e.target.value)} /></label><label className="field">Reference<input value={row.reference_no} onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label><details className="tender-routing-details"><summary>Routing</summary><label className="field">Settlement Account<input value={row.accounting_financial_account_id || ''} disabled={row.tender_type === 'room_charge'} onChange={(e) => setPaymentField(idx, 'accounting_financial_account_id', e.target.value)} placeholder={row.tender_type === 'cash' ? String(currentRegister?.accounting_financial_account_id || '') : (TENDER_ACCOUNT_HINTS[row.tender_type] || 'Mapped account')} /></label></details>{payments.length > 1 && <button type="button" className="secondary" onClick={() => setPayments((prev) => prev.filter((_, i) => i !== idx))}>Remove</button>}</div>{row.tender_type === 'room_charge' && <div className="room-charge-compact"><div className="room-charge-search-row"><label className="field">Room or Guest<input value={row.room_charge_picker_query || ''} onChange={(e) => setPaymentField(idx, 'room_charge_picker_query', e.target.value)} placeholder="Room, guest, or booking" /></label><button type="button" className="secondary" onClick={() => smartPickRoomChargeBooking(idx)}>Best Match</button></div><div className="form-grid"><label className="field">Service Type<select value={row.room_charge_service_type || 'room_service'} onChange={(e) => setPaymentField(idx, 'room_charge_service_type', e.target.value)}>{ROOM_CHARGE_SERVICE_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="field">Stay Date<input type="date" value={row.room_charge_booking_date || currentSession?.business_date || todayISO()} onChange={(e) => setPaymentField(idx, 'room_charge_booking_date', e.target.value)} /></label><label className="field">Room Number<input value={row.room_charge_room_number || ''} onChange={(e) => setPaymentField(idx, 'room_charge_room_number', e.target.value)} /></label><label className="field">Guest / Booking<input value={row.room_charge_guest_label || ''} onChange={(e) => setPaymentField(idx, 'room_charge_guest_label', e.target.value)} /></label><label className="field">In-House Booking<select value={row.room_charge_booking_snapshot_id || ''} onChange={(e) => applyRoomChargeBooking(idx, e.target.value)}><option value="">Manual / no snapshot</option>{inHouseBookings.map((booking) => <option key={booking.id} value={booking.id}>{booking.room_number} · {booking.guest_label || booking.guest_name || 'Guest'} · {booking.stay_date}</option>)}</select></label><label className="field">Bill To<input value={row.room_charge_bill_to || ''} onChange={(e) => setPaymentField(idx, 'room_charge_bill_to', e.target.value)} /></label></div><div className="row wrap room-charge-matches">{getRoomChargeMatches(row).slice(0, 3).map((booking) => <button key={booking.id} type="button" className="secondary" onClick={() => applyRoomChargeBooking(idx, booking.id)}>{booking.room_number} · {booking.guest_label || booking.guest_name || 'Guest'}</button>)}</div><label className="field">Room Charge Note<textarea value={row.room_charge_note || ''} onChange={(e) => setPaymentField(idx, 'room_charge_note', e.target.value)} /></label></div>}</div>)}<div className="paypad-block"><div className="row" style={{ justifyContent: 'space-between' }}><span className="small muted">Active tender {paymentPad.paymentIndex + 1}: {paymentPad.target === 'amount_received' ? 'Received' : 'Applied'}</span><div className="segmented"><button type="button" className={`toggle-btn ${paymentPad.target === 'amount_received' ? 'on' : ''}`} onClick={() => setPaymentPad((prev) => ({ ...prev, target: 'amount_received' }))}>Received</button><button type="button" className={`toggle-btn ${paymentPad.target === 'amount_applied' ? 'on' : ''}`} onClick={() => setPaymentPad((prev) => ({ ...prev, target: 'amount_applied' }))}>Applied</button></div></div><div className="paypad-grid">{PAYPAD.map((key) => <button key={key} type="button" className="secondary paypad-key" onClick={() => applyPayPad(key)}>{key}</button>)}<button type="button" className="secondary paypad-key" onClick={() => applyPayPad('backspace')}>⌫</button><button type="button" className="secondary paypad-key" onClick={() => applyPayPad('clear')}>Clear</button></div></div></div><div className="row wrap payment-terminal-actions"><button type="button" className="secondary" onClick={addPaymentRow}>Add blank tender</button><button type="button" className="secondary" onClick={() => handleSaveDraft('draft')}>Save Draft</button><button type="button" className="secondary" onClick={() => handleSaveDraft('held')}>Hold Order</button><button type="button" className="primary pos-pay-button" onClick={handlePay}>{folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</button></div></div></div>}
+      {paymentOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Payment" tabIndex={-1}>
+        <div className="modal-card modal-card-wide payment-terminal-modal cashier-checkout">
+          <div className="modal-header">
+            <div><span className="cashier-payment-step">03 · Take payment</span><h2>Checkout</h2><p className="muted">{tableLabel || ORDER_TYPE_LABELS[orderType]}</p></div>
+            <button type="button" className="secondary" onClick={() => setPaymentOpen(false)}>Close</button>
+          </div>
+          <div className="modal-form stack-tight">
+            <div className="checkout-amounts">
+              <div><span>Order total</span><strong>{money(cartTotals.total)}</strong></div>
+              {totalChange > 0 && <div><span>Change due</span><strong>{money(totalChange)}</strong></div>}
+              {folioApplied > 0 && <div><span>To room folio</span><strong>{money(folioApplied)}</strong></div>}
+            </div>
+            {payments.map((row, idx) => <section key={idx} className="payment-row-card checkout-tender-row" aria-label={`Payment ${idx + 1}`}>
+              <div className="checkout-tender-head">
+                <h3>{payments.length > 1 ? `Payment ${idx + 1}` : 'Payment method'}</h3>
+                {payments.length > 1 && <button type="button" className="secondary" onClick={() => removePaymentRow(idx)}>Remove</button>}
+              </div>
+              <div className="checkout-tender-fields">
+                <label className="field">Tender<select value={row.tender_type} onChange={(e) => selectTender(idx, e.target.value)}>{TENDERS.map((t) => <option key={t} value={t}>{TENDER_LABELS[t] || t}</option>)}</select></label>
+                {row.tender_type !== 'room_charge' && <label className="field">Received<input type="number" inputMode="decimal" step="0.01" value={row.amount_received} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_received' })} onChange={(e) => setPaymentField(idx, 'amount_received', e.target.value)} /></label>}
+                <label className="field">Applied<input type="number" inputMode="decimal" step="0.01" value={row.amount_applied} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_applied' })} onChange={(e) => setPaymentField(idx, 'amount_applied', e.target.value)} /></label>
+                {tenderRequiresTransactionReference(row.tender_type) && <label className="field checkout-transaction-reference">Transaction reference (required)<input required value={row.reference_no || ''} placeholder="Enter the payment reference" onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>}
+              </div>
+              <div className="checkout-tender-actions">
+                {payments.length === 1 && <button type="button" className="secondary checkout-fill" onClick={() => fillSingleTenderAmount(idx, row.tender_type === 'cash')}>{row.tender_type === 'cash' ? 'Exact cash' : 'Apply order total'}</button>}
+                <details className="checkout-disclosure">
+                  <summary>{tenderRequiresTransactionReference(row.tender_type) ? 'Settlement routing' : 'Reference and routing'}</summary>
+                  <div className="checkout-tender-fields">
+                    {!tenderRequiresTransactionReference(row.tender_type) && <label className="field">Reference<input value={row.reference_no || ''} onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>}
+                    {row.tender_type !== 'room_charge' && <label className="field">Settlement Account<input value={row.accounting_financial_account_id || ''} onChange={(e) => setPaymentField(idx, 'accounting_financial_account_id', e.target.value)} placeholder={row.tender_type === 'cash' ? String(currentRegister?.accounting_financial_account_id || '') : (TENDER_ACCOUNT_HINTS[row.tender_type] || 'Mapped account')} /></label>}
+                  </div>
+                </details>
+              </div>
+              {row.tender_type === 'room_charge' && <div className="room-charge-compact"><div className="room-charge-search-row"><label className="field">Room or Guest<input value={row.room_charge_picker_query || ''} onChange={(e) => setPaymentField(idx, 'room_charge_picker_query', e.target.value)} placeholder="Room, guest, or booking" /></label><button type="button" className="secondary" onClick={() => smartPickRoomChargeBooking(idx)}>Best Match</button></div><div className="form-grid"><label className="field">Service Type<select value={row.room_charge_service_type || 'room_service'} onChange={(e) => setPaymentField(idx, 'room_charge_service_type', e.target.value)}>{ROOM_CHARGE_SERVICE_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="field">Stay Date<input type="date" value={row.room_charge_booking_date || currentSession?.business_date || todayISO()} onChange={(e) => setPaymentField(idx, 'room_charge_booking_date', e.target.value)} /></label><label className="field">Room Number<input value={row.room_charge_room_number || ''} onChange={(e) => setPaymentField(idx, 'room_charge_room_number', e.target.value)} /></label><label className="field">Guest / Booking<input value={row.room_charge_guest_label || ''} onChange={(e) => setPaymentField(idx, 'room_charge_guest_label', e.target.value)} /></label><label className="field">In-House Booking<select value={row.room_charge_booking_snapshot_id || ''} onChange={(e) => applyRoomChargeBooking(idx, e.target.value)}><option value="">Manual / no snapshot</option>{inHouseBookings.map((booking) => <option key={booking.id} value={booking.id}>{booking.room_number} · {booking.guest_label || booking.guest_name || 'Guest'} · {booking.stay_date}</option>)}</select></label><label className="field">Bill To<input value={row.room_charge_bill_to || ''} onChange={(e) => setPaymentField(idx, 'room_charge_bill_to', e.target.value)} /></label></div><div className="row wrap room-charge-matches">{getRoomChargeMatches(row).slice(0, 3).map((booking) => <button key={booking.id} type="button" className="secondary" onClick={() => applyRoomChargeBooking(idx, booking.id)}>{booking.room_number} · {booking.guest_label || booking.guest_name || 'Guest'}</button>)}</div><label className="field">Room Charge Note<textarea value={row.room_charge_note || ''} onChange={(e) => setPaymentField(idx, 'room_charge_note', e.target.value)} /></label></div>}
+            </section>)}
+            <div className="checkout-extras">
+              <details className="checkout-disclosure">
+                <summary>{payments.length === 1 ? 'Split payment' : 'Add payment method'}</summary>
+                <p>Apply the first payment, then choose how to cover the rest.</p>
+                <div className="row wrap checkout-split-actions">
+                  <button type="button" className="secondary" onClick={() => addRemainingTender('cash')}>Cash remaining</button>
+                  <button type="button" className="secondary" onClick={() => addRemainingTender('gcash')}>GCash remaining</button>
+                  <button type="button" className="secondary" onClick={() => addRemainingTender('card')}>Card remaining</button>
+                  <button type="button" className="secondary" onClick={() => addRemainingTender('room_charge')}>Room charge</button>
+                  <button type="button" className="secondary" onClick={addPaymentRow}>Add blank tender</button>
+                </div>
+              </details>
+              <details className="checkout-disclosure">
+                <summary>Number pad</summary>
+                <div className="paypad-block">
+                  <div className="checkout-pad-controls">
+                    {payments.length > 1 && <label className="field">Payment<select value={paymentPad.paymentIndex} onChange={(e) => {
+                      const index = Number(e.target.value);
+                      setPaymentPad({ paymentIndex: index, target: payments[index]?.tender_type === 'room_charge' ? 'amount_applied' : 'amount_received' });
+                    }}>{payments.map((_, idx) => <option key={idx} value={idx}>Payment {idx + 1}</option>)}</select></label>}
+                    <label className="field">Edit amount<select value={activePayment.tender_type === 'room_charge' ? 'amount_applied' : paymentPad.target} onChange={(e) => setPaymentPad((prev) => ({ ...prev, target: e.target.value }))}>
+                      {activePayment.tender_type !== 'room_charge' && <option value="amount_received">Received</option>}
+                      <option value="amount_applied">Applied</option>
+                    </select></label>
+                  </div>
+                  <div className="paypad-grid">{PAYPAD.map((key) => <button key={key} type="button" className="secondary paypad-key" onClick={() => applyPayPad(key)}>{key}</button>)}<button type="button" className="secondary paypad-key" aria-label="Backspace" onClick={() => applyPayPad('backspace')}>⌫</button><button type="button" className="secondary paypad-key" onClick={() => applyPayPad('clear')}>Clear</button></div>
+                </div>
+              </details>
+              <details className="checkout-disclosure">
+                <summary>Save or hold order</summary>
+                <div className="row wrap checkout-split-actions"><button type="button" className="secondary" onClick={() => handleSaveDraft('draft')}>Save Draft</button><button type="button" className="secondary" onClick={() => handleSaveDraft('held')}>Hold Order</button></div>
+              </details>
+            </div>
+          </div>
+          <div className="payment-terminal-actions">
+            {!!error && <p className="error-text" role="alert">{error}</p>}
+            <p className="checkout-balance" aria-live="polite">
+              {paymentSummary.balanced ? (missingTransactionReference ? `Enter the ${TENDER_LABELS[missingTransactionReference.tender_type] || 'payment'} transaction reference` : 'Amount applied in full') : paymentSummary.remaining > 0 ? `${money(paymentSummary.remaining)} left to apply` : `${money(-paymentSummary.remaining)} over the order total`}
+            </p>
+            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={!paymentSummary.balanced || !!missingTransactionReference}><span>{folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
+          </div>
+        </div>
+      </div>}
       {!!receiptPreview && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Sales invoice preview" tabIndex={-1}><div className="modal-card"><div className="modal-header"><div><h2>Sales Invoice Preview</h2><p className="muted">{receiptPreview.order_no} · {receiptPreview.business_date}</p></div><button type="button" className="secondary" onClick={() => setReceiptPreview(null)}>Close</button></div><div className="modal-form stack-tight"><div className={`small ${receiptProfile.registration_status === 'registered' ? 'success-text' : 'notice-text'}`}>{receiptProfile.registration_status === 'registered' ? 'Official invoice profile active' : 'Provisional output — not valid for tax claims'}</div><div className="small muted">{receiptPreview.guest_name || 'Walk-in'} · {receiptPreview.table_label || receiptPreview.order_type}</div>{(receiptPreview.lines || []).map((line) => <div key={line.id} className="list-row"><div>{line.item_name_snapshot} × {line.quantity}{line.note ? ` · ${line.note}` : ''}</div><div>{money(line.line_total)}</div></div>)}<div className="pos-summary-row"><span>Total</span><strong>{money(receiptPreview.total_amount)}</strong></div><div className="row wrap"><button type="button" className="primary" onClick={() => printReceipt(receiptPreview)}>Print Sales Invoice</button>{!!lastReceipt && <button type="button" className="secondary" onClick={() => printReceipt({ ...lastReceipt, receipt_profile: receiptProfile })}>Reprint Last</button>}</div></div></div></div>}
       {!!closedSessionPacket && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Shift close packet" tabIndex={-1}><div className="modal-card"><div className="modal-header"><div><h2>Shift Close Packet</h2><p className="muted">{closedSessionPacket.session_code} · {closedSessionPacket.business_date}</p></div><button type="button" className="secondary" onClick={() => setClosedSessionPacket(null)}>Close</button></div><div className="modal-form stack-tight"><div className="cash-close-summary"><div className="cashier-display-card"><div className="small muted">Expected</div><div className="cashier-display-value">{money(closedSessionPacket.closing_expected_cash)}</div></div><div className="cashier-display-card"><div className="small muted">Counted</div><div className="cashier-display-value">{money(closedSessionPacket.closing_actual_cash)}</div></div><div className={`cashier-display-card ${Math.abs(num(closedSessionPacket.variance_amount)) > 0.009 ? 'warn' : 'success'}`}><div className="small muted">Variance</div><div className="cashier-display-value">{money(closedSessionPacket.variance_amount)}</div></div></div><p className="small muted">Keep this with the cash count, drops, paid-out receipts, and manager handover notes.</p><div className="row wrap"><button type="button" className="primary" onClick={() => printCloseSessionPacket(closedSessionPacket)}>Print Close Packet</button><button type="button" className="secondary" onClick={() => setClosedSessionPacket(null)}>Done</button></div></div></div></div>}
       {variantPicker.open && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Choose item variation" tabIndex={-1}><div className="modal-card modal-card-medium pos-config-modal"><div className="modal-header"><div><h2>{variantPicker.label}</h2></div><button type="button" className="secondary" onClick={() => setVariantPicker({ open: false, label: '', items: [], action: 'order' })}>Close</button></div><div className="modal-form"><div className="pos-config-options">{variantPicker.items.map((item) => <button key={item.id} type="button" className="stat-chip pos-config-option" onClick={() => { setVariantPicker({ open: false, label: '', items: [], action: 'order' }); openConfiguratorForItem(item); }}>{getVariantLabel(item)}</button>)}</div></div></div></div>}

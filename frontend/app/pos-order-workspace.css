@@ -1,0 +1,490 @@
+/* Cashier workspace: one sequence, one owner for each action. */
+.terminal-main .cashier-workspace {
+  --surface: #fff;
+  --ink: #10251f;
+  --secondary-ink: #455b53;
+  --line: #d9e6e0;
+  --tint: #eef5f1;
+  --accent: #096345;
+  --focus: #087b58;
+  --work-gap: clamp(8px, 1.25vw, 16px);
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: var(--work-gap);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.terminal-main .cashier-workspace .order-topbar {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: none;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: none;
+  overflow: visible;
+}
+.cashier-workspace .order-topbar > * { grid-area: auto; }
+.cashier-workspace .order-context h2 {
+  margin: 1px 0 0;
+  color: var(--ink);
+  font-size: clamp(1rem, 2.2vw, 1.45rem);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.cashier-workspace .order-context .cashier-context-label,
+.cashier-panel-heading > span,
+.cashier-payment-step {
+  display: block;
+  color: var(--secondary-ink, #455b53);
+  font-size: .7rem;
+  font-weight: 690;
+  letter-spacing: .11em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+.terminal-main .cashier-workspace .order-primary-actions { justify-content: flex-end; overflow: visible; }
+.cashier-terminal-state { display: grid; gap: 4px; color: var(--secondary-ink); padding: 8px; font-size: .8rem; }
+.cashier-feedback { padding: 9px 14px; border-radius: 10px; background: #e6f3ee; color: #134b3a; font-size: .85rem; }
+.cashier-feedback.cashier-warning { background: #fbf1d8; color: #66440c; }
+.cashier-feedback.cashier-error { background: #fae7e7; color: #841e29; }
+.terminal-main .cashier-workspace .order-workspace {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 32%);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--work-gap);
+}
+.terminal-main .cashier-workspace :is(.order-items-panel,.order-cart-panel) {
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.terminal-main .cashier-workspace .order-items-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: clamp(10px, 1.6vw, 22px);
+  gap: 10px;
+}
+.cashier-panel-heading { display: flex; flex-direction: column; gap: 3px; }
+.cashier-panel-heading :is(h2,h3) { margin: 0; color: var(--ink); font-size: clamp(1.4rem, 2.6vw, 2.05rem); line-height: 1.05; letter-spacing: -.035em; }
+.cashier-workspace .order-search-row { margin: 0; padding: 0; border: none; background: transparent; }
+.cashier-workspace .order-search-row .field { min-width: 0; }
+.cashier-workspace .order-search-row input { width: 100%; }
+.terminal-main .cashier-workspace .order-category-rail {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  gap: 5px;
+  min-width: 0;
+  overflow: auto hidden;
+  padding: 0 1px 3px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  scrollbar-width: thin;
+}
+.terminal-main .cashier-workspace .order-category-rail button {
+  min-width: max-content;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 100px;
+  color: var(--secondary-ink);
+  background: #fff;
+}
+.terminal-main .cashier-workspace .order-category-rail button[aria-pressed="true"] {
+  border-color: var(--ink);
+  color: #fff;
+  background: var(--ink);
+}
+.terminal-main .cashier-workspace .order-item-grid {
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr));
+  gap: 9px;
+  min-height: 0;
+  max-height: none;
+  padding: 1px 1px 8px;
+  overflow: auto;
+}
+.terminal-main .cashier-workspace .order-item-card {
+  min-height: 170px;
+  grid-template-rows: 66px minmax(min-content, 1fr);
+  border-color: var(--line);
+  border-radius: 13px;
+}
+.cashier-workspace .order-item-card :is(img,.item-photo-fallback) { height: 66px; }
+.cashier-workspace .item-card-body { grid-template-rows: minmax(min-content, 1fr) auto; }
+.cashier-workspace .item-card-body > strong { display: block; overflow: visible; }
+.cashier-workspace .item-card-meta b { color: var(--accent); }
+.cashier-workspace .order-item-card .item-photo-fallback { color: #2a7355; background: #edf4ef; }
+.cashier-workspace .order-item-card .item-photo-fallback.menu-art-drink { color: #2a6773; background: #e9f4f5; }
+.cashier-workspace .order-item-card .item-photo-fallback.menu-art-coffee { color: #875634; background: #f6eee7; }
+.cashier-workspace .order-item-card .item-photo-fallback.menu-art-dessert { color: #89516c; background: #f6edf2; }
+.cashier-workspace .order-item-card:not(:disabled):is(:hover,:focus-visible) { border-color: #82bba4; background: #f3faf5; }
+.cashier-workspace :is(button,summary,input,textarea):focus-visible,
+.cashier-workspace .order-cart-heading h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.cashier-workspace :is(.order-item-card,.order-category-rail button):focus-visible { outline-offset: -3px; }
+.terminal-main .cashier-workspace .order-cart-panel {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  overflow: auto;
+}
+.cashier-workspace .order-cart-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; padding: 14px; }
+.cashier-workspace .cashier-item-count { padding: 4px 8px; border-radius: 999px; background: var(--tint); color: var(--secondary-ink); font-size: .8rem; white-space: nowrap; }
+.cashier-workspace .cart-context-box { margin: 0 12px 4px; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--tint); }
+.cashier-workspace .cart-context-box.needs-table { background: #fbf1d8; }
+.cashier-workspace .cart-context-box span { font-size: .75rem; }
+.cashier-workspace .cart-lines-box { padding: 4px 10px; }
+.cashier-workspace .calm-cart-line { padding: 9px 5px; }
+.cashier-empty-order { display: grid; gap: 3px; padding: 18px 6px; color: var(--secondary-ink); }
+.cashier-empty-order p { margin: 0; font-size: .9rem; }
+.cashier-workspace .cart-total-box { display: grid; gap: 7px; padding: 11px 12px; border-top: 1px solid var(--line); background: #f9fcfa; }
+.cashier-workspace .pos-summary-total { margin: 0; border: 0; color: var(--ink); }
+.cashier-workspace .pos-summary-total strong { font-size: 1.55rem; letter-spacing: -.035em; }
+.cashier-order-note summary { display: flex; align-items: center; min-height: 44px; color: var(--secondary-ink); cursor: pointer; }
+.cashier-workspace .cart-total-box .primary.pos-pay-button { display: flex; justify-content: space-between; align-items: center; min-height: 52px; border-color: var(--accent); color: #fff; background: var(--accent); }
+.cashier-workspace .cart-total-box .primary.pos-pay-button:disabled { color: #455b53; border-color: var(--line); background: var(--tint); opacity: 1; }
+.cashier-workspace :is(.order-topbar button,.order-topbar summary,.order-search-row input,.order-search-row button,.order-category-rail button,.order-cart-panel button) { min-height: 44px; }
+.cashier-secondary-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.cashier-secondary-actions > button { flex: 1 0 max-content; width: auto; }
+.order-pane-switch { display: none; }
+
+@media (max-width: 900px) {
+  .terminal-main .cashier-workspace .order-topbar { gap: 7px; padding: 6px; }
+  .terminal-main .cashier-workspace .order-workspace { grid-template-columns: minmax(0, 1fr); }
+  .terminal-main .cashier-workspace .order-items-panel { padding: 11px; }
+  .terminal-main .cashier-workspace .order-cart-panel { grid-template-rows: auto auto minmax(min-content, 1fr) auto; }
+  .terminal-main .cashier-workspace .cart-lines-box { overflow: visible; }
+  .terminal-main .cashier-workspace .order-workspace[data-order-pane="menu"] .order-cart-panel,
+  .terminal-main .cashier-workspace .order-workspace[data-order-pane="cart"] .order-items-panel { display: none; }
+  .terminal-main .cashier-workspace .order-pane-switch {
+    display: block;
+    flex: 0 0 auto;
+    padding: 4px 0 max(4px, env(safe-area-inset-bottom, 0px));
+  }
+  .cashier-workspace .order-pane-switch button {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%; min-height: 52px; border-radius: 13px; padding: 6px 15px;
+  }
+  .cashier-workspace .cashier-review-order { border-color: var(--accent); color: #fff; background: var(--accent); text-align: left; font-weight: 690; }
+  .cashier-workspace .cashier-review-order small { display: block; margin-top: 1px; color: #d1f2e4; font-size: .75rem; font-weight: 510; }
+  .cashier-workspace .cashier-return-menu { border-color: var(--line); color: var(--ink); background: #fff; }
+}
+@media (max-width: 480px) {
+  .cashier-workspace .order-search-row { grid-template-columns: minmax(0, 1.45fr) minmax(0, .75fr) auto; }
+  .cashier-workspace .order-search-row button { padding-inline: 8px; font-size: .75rem; }
+  .cashier-workspace .cashier-feedback { max-height: 64px; overflow-y: auto; }
+}
+
+/* Tablet visual system. Real task controls stay in the DOM; avoid nested
+   dashboard cards and use a single accent for active choices and checkout. */
+.terminal-main:has(.cashier-workspace),
+.pos-page-root:has(.cashier-workspace) {
+  background: #f4f6fa;
+}
+.pos-page-root:has(.cashier-workspace),
+.pos-page-root .payment-terminal-modal {
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.terminal-main .cashier-workspace {
+  --canvas: #f4f6fa;
+  --surface: #fff;
+  --ink: #111827;
+  --secondary-ink: #526079;
+  --line: #dbe1eb;
+  --tint: #eaf0ff;
+  --accent: #2454d7;
+  --focus: #2454d7;
+  --work-gap: clamp(10px, 1.5vw, 22px);
+}
+.terminal-main .cashier-workspace .order-topbar {
+  padding: 6px 2px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.cashier-workspace .order-context h2 {
+  font-size: clamp(1.13rem, 2.3vw, 1.62rem);
+  font-weight: 740;
+  letter-spacing: -.038em;
+}
+.cashier-workspace .order-context .cashier-context-label,
+.cashier-panel-heading > span,
+.pos-page-root .cashier-payment-step {
+  color: #526079;
+  font-size: .75rem;
+  text-transform: none;
+  letter-spacing: .015em;
+  font-weight: 650;
+}
+.cashier-panel-heading :is(h2,h3) {
+  font-weight: 770;
+  letter-spacing: -.045em;
+}
+.terminal-main .cashier-workspace .order-items-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.cashier-workspace .order-search-row input {
+  box-sizing: border-box;
+  border-color: var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.cashier-workspace .order-search-row label {
+  font-weight: 640;
+  color: var(--secondary-ink);
+}
+.terminal-main .cashier-workspace .order-category-rail button {
+  min-height: 44px;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+  font-weight: 650;
+  box-shadow: none;
+}
+.terminal-main .cashier-workspace .order-category-rail button[aria-pressed="true"] {
+  border-color: #d3e0ff;
+  background: var(--tint);
+  color: #1d46b5;
+}
+.terminal-main .cashier-workspace .order-item-card {
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.terminal-main .cashier-workspace .order-item-card:not(:disabled):is(:hover,:focus-visible) {
+  background: #f8faff;
+  border-color: #8ba8f0;
+}
+.cashier-workspace .order-item-card .item-photo-fallback,
+.cashier-workspace .order-item-card .item-photo-fallback:is(.menu-art-drink,.menu-art-coffee,.menu-art-dessert) {
+  background: #eaf0f8;
+  color: #42608f;
+}
+.cashier-workspace .item-card-body > strong {
+  color: var(--ink);
+  font-weight: 680;
+  letter-spacing: -.017em;
+}
+.cashier-workspace .item-card-meta b { color: var(--ink); }
+.terminal-main .cashier-workspace .order-cart-panel {
+  border-radius: 12px;
+  border-color: var(--line);
+}
+.cashier-workspace .cart-context-box {
+  padding-block: 6px;
+  border-radius: 6px;
+  background: var(--canvas);
+}
+.cashier-workspace .calm-cart-line { border-radius: 0; border-color: var(--line); }
+.cashier-workspace .cart-total-box { background: var(--surface); }
+.cashier-workspace .pos-summary-total strong { font-size: clamp(1.6rem, 3vw, 2.05rem); }
+.cashier-workspace .cart-total-box .primary.pos-pay-button,
+.cashier-workspace .order-pane-switch .cashier-review-order {
+  border-radius: 9px;
+  box-shadow: none;
+}
+.cashier-workspace .cart-total-box .primary.pos-pay-button:disabled {
+  color: #526079;
+  background: var(--canvas);
+}
+.cashier-workspace .cashier-review-order small { color: #edf2ff; }
+.cashier-workspace :is(.order-topbar,.cashier-secondary-actions) .secondary {
+  border-radius: 8px;
+  border-color: var(--line);
+  color: var(--secondary-ink);
+  box-shadow: none;
+}
+.pos-page-root .payment-terminal-modal {
+  --text: #111827;
+  --muted: #526079;
+  --line: #dbe1eb;
+  --line-strong: #c8d1e1;
+  --brand: #2454d7;
+  --brand-hover: #1d46b5;
+  --brand-soft: #eaf0ff;
+  color: var(--text);
+  border-radius: 14px;
+}
+.pos-page-root .payment-terminal-modal :is(.cashier-display-card,.quick-tender-panel,.payment-row-card,.paypad-block) {
+  border-color: var(--line);
+  border-radius: 9px;
+  background: #f7f9fc;
+  box-shadow: none;
+}
+.pos-page-root .payment-terminal-modal .cashier-display-value {
+  color: var(--text);
+  font-weight: 760;
+  letter-spacing: -.035em;
+}
+.pos-page-root .payment-terminal-modal .pos-pay-button {
+  background: var(--brand);
+  border-color: var(--brand);
+  box-shadow: none;
+}
+
+/* No-photo products remain fast text targets instead of presenting a blank
+   picture panel. Photos still show on products that have one. */
+.terminal-main .cashier-workspace .order-item-card.no-photo {
+  grid-template-rows: auto minmax(min-content, 1fr);
+  min-height: 123px;
+  gap: 0;
+}
+.terminal-main .cashier-workspace .order-item-card.no-photo .item-photo-fallback {
+  width: 28px;
+  height: 28px;
+  margin: 10px 12px 0;
+  border-radius: 7px;
+}
+.cashier-workspace .order-item-card.no-photo .item-photo-fallback .pos-icon { width: 17px; height: 17px; }
+.cashier-workspace .item-card-body { padding: 7px 12px 10px; gap: 4px; }
+.cashier-workspace .item-card-meta { align-items: center; gap: 4px; }
+.cashier-workspace .cashier-item-plus {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--tint);
+  color: #1d46b5;
+  font-size: 1rem;
+  line-height: 1;
+}
+.terminal-main .cashier-workspace .order-item-card.no-photo .item-card-body > strong {
+  overflow-wrap: anywhere;
+}
+
+/* Checkout is a single journey. Keep advanced fields available as disclosures
+   and leave payment, draft, folio, and account-routing handlers unchanged. */
+.pos-page-root .cashier-checkout {
+  width: min(660px, calc(100vw - 24px));
+  max-width: min(660px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  --checkout-inset: clamp(12px, 3vw, 24px);
+  box-shadow: 0 18px 56px #10182836;
+}
+.pos-page-root .cashier-checkout .modal-header {
+  padding: 16px var(--checkout-inset) 12px;
+}
+.pos-page-root .cashier-checkout .modal-header h2 {
+  font-size: clamp(1.35rem, 3vw, 1.65rem);
+  line-height: 1.1;
+  letter-spacing: -.035em;
+}
+.pos-page-root .cashier-checkout .modal-header p { margin: 3px 0 0; }
+.pos-page-root .cashier-checkout .modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px var(--checkout-inset) 10px;
+  overscroll-behavior: contain;
+}
+.pos-page-root .cashier-checkout .modal-form > * { width: 100%; flex: 0 0 auto; }
+.cashier-checkout .checkout-amounts {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: #eff3fc;
+}
+.cashier-checkout .checkout-amounts > div { display: grid; gap: 2px; min-width: 0; }
+.cashier-checkout .checkout-amounts > div:first-child { flex: 1; }
+.cashier-checkout .checkout-amounts span { color: var(--muted); font-size: .82rem; font-weight: 650; }
+.cashier-checkout .checkout-amounts strong { font-size: clamp(1.1rem, 3vw, 1.45rem); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.cashier-checkout .checkout-amounts > div:first-child strong { font-size: clamp(1.75rem, 5vw, 2.45rem); color: #111827; line-height: 1; }
+.pos-page-root .cashier-checkout .checkout-tender-row {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cashier-checkout .checkout-tender-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.cashier-checkout .checkout-tender-head h3 { margin: 0 0 7px; font-size: 1rem; }
+.cashier-checkout :is(.checkout-tender-fields,.checkout-pad-controls) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+  gap: 8px;
+}
+.cashier-checkout .checkout-tender-fields > .field { min-width: 0; }
+.pos-page-root .cashier-checkout .field { font-size: .81rem; font-weight: 620; }
+.pos-page-root .cashier-checkout :is(input,select,summary,button) { min-height: 44px; border-radius: 8px; }
+.pos-page-root .cashier-checkout :is(input,select,textarea) { min-width: 0; width: 100%; font-size: 1rem; }
+.pos-page-root .cashier-checkout button { font-size: .86rem; box-shadow: none; }
+.cashier-checkout .checkout-tender-actions { display: grid; gap: 4px; margin-top: 8px; justify-items: start; }
+.pos-page-root .cashier-checkout .checkout-fill { color: #1d46b5; background: #eaf0ff; border-color: #cbd9fa; padding-inline: 14px; font-weight: 650; }
+.cashier-checkout .checkout-disclosure { width: 100%; color: var(--muted); }
+.cashier-checkout .checkout-disclosure summary {
+  display: list-item;
+  align-content: center;
+  padding: 7px 0;
+  cursor: pointer;
+  color: #384860;
+  font-size: .88rem;
+  font-weight: 620;
+}
+.cashier-checkout .checkout-disclosure > p { margin: 1px 0 7px; font-size: .85rem; }
+.cashier-checkout .checkout-extras { border-top: 1px solid var(--line); }
+.cashier-checkout .checkout-extras > details + details { border-top: 1px solid var(--line); }
+.cashier-checkout .checkout-split-actions { padding-bottom: 10px; }
+.pos-page-root .cashier-checkout .paypad-block { max-width: 360px; padding: 8px; margin: 0 0 10px; }
+.pos-page-root .cashier-checkout .paypad-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.pos-page-root .cashier-checkout .paypad-grid .paypad-key:last-child { grid-column: span 2; }
+.pos-page-root .cashier-checkout .payment-terminal-actions {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0,1fr);
+  padding: 10px var(--checkout-inset) max(12px, env(safe-area-inset-bottom, 0px));
+  box-shadow: none;
+}
+.cashier-checkout .checkout-balance { margin: 0; color: var(--muted); font-size: .84rem; }
+.pos-page-root .cashier-checkout .pos-pay-button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 8px 14px;
+  color: #fff;
+  font-weight: 700;
+}
+.pos-page-root .cashier-checkout .pos-pay-button:hover { background: var(--brand-hover); }
+.cashier-checkout :is(button,summary,input,select):focus-visible { outline: 2px solid #2454d7; outline-offset: 2px; }
+@media (max-width: 510px) {
+  .cashier-checkout .checkout-tender-fields > .field:first-child { grid-column: 1 / -1; }
+  .pos-page-root .cashier-checkout .room-charge-compact :is(.form-grid,.room-charge-search-row) { grid-template-columns: minmax(0,1fr); }
+}
+.pos-page-root .cashier-checkout .pos-pay-button:disabled {
+  opacity: 1;
+  color: #526079;
+  background: #e9edf5;
+  border-color: #dae1ec;
+  cursor: not-allowed;
+}
+.pos-page-root .cashier-checkout .checkout-transaction-reference { grid-column: 1 / -1; }

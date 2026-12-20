@@ -101,6 +101,31 @@ function scaledDecimal(value, places) {
     : roundedRatio(digits, 10n ** BigInt(-shift));
 }
 
+export function tenderRequiresTransactionReference(tenderType) {
+  return ['gcash', 'card', 'bank_transfer'].includes(String(tenderType ?? '').trim().toLowerCase());
+}
+
+export function findMissingTransactionReference(payments = []) {
+  return payments.find((row) => tenderRequiresTransactionReference(row.tender_type) && !String(row.reference_no ?? '').trim());
+}
+
+export function editCheckoutPaymentField(row, key, value, { singleTender = false, orderTotal = 0 } = {}) {
+  const next = { ...row, [key]: value };
+  if (row.tender_type !== 'cash') return next;
+
+  if (key === 'amount_applied') {
+    // An explicit Applied edit reserves that amount, for instance before adding a split.
+    next.cash_apply_manual = value !== '';
+  }
+  if (key === 'amount_received' && singleTender && !row.cash_apply_manual) {
+    const received = scaledDecimal(value, 2);
+    const total = scaledDecimal(orderTotal, 2);
+    const capped = received < total ? received : total;
+    next.amount_applied = value === '' ? '' : String(Number(capped > 0n ? capped : 0n) / 100);
+  }
+  return next;
+}
+
 export function lineGross(line) {
   return Number(roundedRatio(scaledDecimal(line.price, 2) * scaledDecimal(line.quantity, 4), 10_000n)) / 100;
 }

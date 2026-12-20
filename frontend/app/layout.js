@@ -5,6 +5,7 @@ import './pass13-accessibility.css';
 import './hidden-oasis-theme.css';
 import './final-polish.css';
 import './pos-identity.css';
+import './pos-order-workspace.css';
 import { connection } from 'next/server';
 import TrainingFrame from '../components/training/TrainingFrame';
 

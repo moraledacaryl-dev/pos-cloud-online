@@ -289,7 +289,9 @@ for (const scenario of [
         await config.getByRole('button', { name: 'Add to Order' }).click();
         await expect(page.locator('.order-cart-panel')).toContainText('CI Financial Test Item');
         await record(page, testInfo, captures, prefix + 'pos-filled-cart');
-        await page.locator('.order-primary-actions').getByRole('button', { name: 'Pay', exact: true }).click();
+        const reviewOrder = page.getByRole('button', { name: /^Review order/ });
+        if (await reviewOrder.isVisible()) await reviewOrder.click();
+        await page.locator('.order-cart-panel').getByRole('button', { name: /^Pay / }).click();
         await expect(page.locator('.payment-terminal-modal')).toBeVisible();
         if (scenario.label === 'mobile') {
           // The payment panel scrolls internally; Pay Now must be fully
