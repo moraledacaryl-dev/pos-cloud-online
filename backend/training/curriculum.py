@@ -1,7 +1,7 @@
 """Employee copy and source-backed tasks; assessment answers stay on the server."""
 
 VERSION = "2026.11.29.1"
-SOURCE = "1b82156b9baab54be6dddc56f0e733585548a5ae"
+SOURCE = "160d766eb6a7cda9f4578df30269380663c29913"
 ROLES = {"cashier": "Cashier", "kitchen": "Kitchen & bar", "manager": "Shift supervisor"}
 MODULES = {
     "A": "Start your shift",
@@ -230,7 +230,7 @@ lesson(
     "Collect exact cash for {qty} {item} from {guest}. Confirm the displayed amount and complete payment.",
     [
         "Open the assigned order.",
-        "Choose Pay and review Due.",
+        "Choose Pay and review Order total.",
         "Choose Exact cash.",
         "Choose Pay Now once.",
         "Wait for the sales invoice preview; confirm the order is Paid.",
@@ -251,13 +251,13 @@ lesson(
     "{guest} gives ₱{received} for the assigned order. Record the received amount and check the change before paying.",
     [
         "Open the assigned order and choose Pay.",
-        "Choose Cash and set Applied to the amount due.",
-        "Enter Received {received}.",
-        "Check the change against the cash handed over.",
+        "Choose Cash and enter {received} in Received.",
+        "Check Applied was filled automatically up to the order total.",
+        "Confirm Change due before handing the guest their change.",
         "Complete payment and review the receipt.",
     ],
     "Applied is the part of the bill paid by this tender. Received is the cash the guest handed you.",
-    "If received is less than due, do not make up a cash amount to finish the bill.",
+    "If the cash is short, checkout applies only what was received. Collect the rest or record another tender before completing payment.",
     "The guest hands you more than the bill. What goes in Received?",
     "The full cash amount handed over.",
     ["Only the bill total.", "The expected change."],
@@ -271,14 +271,15 @@ lesson(
     "/pos",
     "Settle the assigned bill with ₱{cash_part} cash and the balance by GCash, reference {reference}. Use the Practice GCash receiving account.",
     [
-        "Review the bill total in Pay.",
-        "Set the cash part to {cash_part}.",
-        "Add the remaining amount as GCash.",
-        "Enter reference {reference} and choose Practice GCash in Routing.",
-        "Check total Applied equals Due; complete payment.",
+        "Choose Pay and check the Order total.",
+        "Choose Cash and enter {cash_part} in Received. Check the same amount is applied for cash.",
+        "Open Split payment and choose GCash remaining.",
+        "Enter {reference} in Transaction reference (required) on Payment 2.",
+        "Open Settlement routing; enter 2 in Settlement Account for the Practice GCash account.",
+        "Check the cash and GCash amounts add up to the order total. Choose Pay Now.",
         "Check both tenders on the paid order.",
     ],
-    "Each tender records only its share. A digital payment needs the correct receiving account and proof.",
+    "Each tender records only its share. Card, GCash and bank transfer require the verified transaction reference before you can pay.",
     "A receiving account is missing: ask the supervisor to check the setup; do not route digital money to the cash drawer.",
     "Where should the GCash share be routed?",
     "To the assigned GCash receiving account.",
@@ -297,7 +298,7 @@ lesson(
         "Read the payment method, amount and reference.",
         "Compare those details with the payment proof described in the question.",
     ],
-    "Check the successful payment result, amount, receiving account and reference. A pending screen is not proof of receipt.",
+    "Check the confirmed result, amount and receiving account. Enter the verified Transaction reference (required) in checkout for Card, GCash or bank transfer. A pending screen is not proof.",
     "Your routing list is empty: stop and ask the supervisor to check the receiving account.",
     "The guest shows a pending GCash transfer. What should you do?",
     "Wait for confirmed receipt or ask the supervisor to verify it before recording payment.",
