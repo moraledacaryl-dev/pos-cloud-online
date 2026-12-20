@@ -122,10 +122,15 @@
   overflow: auto;
 }
 .terminal-main .cashier-workspace .order-item-card {
-  min-height: 134px;
+  min-height: 170px;
+  grid-template-rows: 66px minmax(min-content, 1fr);
   border-color: var(--line);
   border-radius: 13px;
 }
+.cashier-workspace .order-item-card :is(img,.item-photo-fallback) { height: 66px; }
+.cashier-workspace .item-card-body { grid-template-rows: minmax(min-content, 1fr) auto; }
+.cashier-workspace .item-card-body > strong { display: block; overflow: visible; }
+.cashier-workspace .item-card-meta b { color: var(--accent); }
 .cashier-workspace .order-item-card .item-photo-fallback { color: #2a7355; background: #edf4ef; }
 .cashier-workspace .order-item-card .item-photo-fallback.menu-art-drink { color: #2a6773; background: #e9f4f5; }
 .cashier-workspace .order-item-card .item-photo-fallback.menu-art-coffee { color: #875634; background: #f6eee7; }

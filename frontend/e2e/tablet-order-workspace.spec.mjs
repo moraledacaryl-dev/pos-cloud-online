@@ -55,6 +55,15 @@ for (const [name, width, height, compact] of [
     const cart = page.locator('#order-cart-panel');
     const review = page.getByRole('button', { name: /^Review order/ });
     await expect(catalogPanel).toBeVisible();
+    const dishTitles = await catalogPanel.locator('.item-card-body > strong').evaluateAll(
+      (titles) => titles.map((title) => ({
+        fullHeight: title.scrollHeight,
+        visibleHeight: title.getBoundingClientRect().height,
+      })),
+    );
+    expect(dishTitles).toHaveLength(catalog.length);
+    expect(dishTitles.every(({ fullHeight, visibleHeight }) =>
+      visibleHeight >= 16 && fullHeight - visibleHeight <= 1)).toBe(true);
     if (compact) {
       await expect(review).toBeVisible();
       await expect(cart).toBeHidden();
