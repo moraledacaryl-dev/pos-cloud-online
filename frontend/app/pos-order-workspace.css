@@ -487,3 +487,4 @@
   border-color: #dae1ec;
   cursor: not-allowed;
 }
+.pos-page-root .cashier-checkout .checkout-transaction-reference { grid-column: 1 / -1; }

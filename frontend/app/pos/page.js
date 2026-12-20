@@ -73,8 +73,10 @@ import {
   TENDER_LABELS,
   TENDERS,
   calculateCartTotals,
+  editCheckoutPaymentField,
   elapsedLabel,
   emptyPayment,
+  findMissingTransactionReference,
   groupPriceLabel,
   isMapVisualElement,
   itemPhotoUrl,
@@ -85,6 +87,7 @@ import {
   serviceLabel,
   tableKey,
   tableValue,
+  tenderRequiresTransactionReference,
   todayISO,
 } from '../../lib/posWorkspace.mjs';
 
@@ -385,6 +388,7 @@ export default function PosPage() {
   const selectedLine = useMemo(() => cart.find((row) => row.local_id === selectedLineId) || null, [cart, selectedLineId]);
   const totalChange = useMemo(() => payments.reduce((sum, row) => sum + Math.max(num(row.amount_received) - num(row.amount_applied), 0), 0), [payments]);
   const paymentSummary = useMemo(() => calculatePaymentModal(cartTotals.total, payments), [cartTotals.total, payments]);
+  const missingTransactionReference = findMissingTransactionReference(payments);
   const activePayment = payments[paymentPad.paymentIndex] || payments[0] || emptyPayment();
   const promoSuggestions = useMemo(() => getPromotionSuggestions(cart, orderType), [cart, orderType]);
   const tableStatus = useMemo(() => {
@@ -577,7 +581,9 @@ export default function PosPage() {
       tender_type: tenderType,
       // Switching method must not carry the previous clearing or drawer account.
       accounting_financial_account_id: tenderType === 'cash' ? String(currentRegister?.accounting_financial_account_id || '') : (tenderType === item.tender_type ? item.accounting_financial_account_id : ''),
-      amount_received: tenderType === 'room_charge' ? '0' : item.tender_type === 'room_charge' ? '' : item.amount_received,
+      amount_received: tenderType === 'room_charge' ? '0' : tenderType === item.tender_type ? item.amount_received : '',
+      reference_no: tenderType === item.tender_type ? item.reference_no : '',
+      cash_apply_manual: tenderType === item.tender_type && item.cash_apply_manual,
       room_charge_booking_date: item.room_charge_booking_date || currentSession?.business_date || todayISO(),
       room_charge_service_date: item.room_charge_service_date || currentSession?.business_date || todayISO(),
       room_charge_order_source: tenderType === 'room_charge' ? (orderType === 'room_service' ? 'room_service' : 'restaurant') : item.room_charge_order_source,
@@ -588,7 +594,7 @@ export default function PosPage() {
     setPayments((prev) => prev.length === 1 ? prev.map((row, i) => i === index ? {
       ...row,
       amount_applied: String(cartTotals.total),
-      ...(exactCash && row.tender_type === 'cash' ? { amount_received: String(cartTotals.total) } : {}),
+      ...(exactCash && row.tender_type === 'cash' ? { amount_received: String(cartTotals.total), cash_apply_manual: false } : {}),
     } : row) : prev);
   }
   function removePaymentRow(index) {
@@ -821,6 +827,8 @@ export default function PosPage() {
     setError(''); setNotice('');
     if (!sessionId) return setError('Open or select a register session first.');
     if (!cart.length) return setError('Add at least one item to the cart.');
+    const missingReference = findMissingTransactionReference(payments);
+    if (missingReference) return setError(`Enter the ${TENDER_LABELS[missingReference.tender_type] || 'payment'} transaction reference before taking payment.`);
     const missingRoomChargeContext = payments.find((row) => row.tender_type === 'room_charge' && !String(row.room_charge_booking_snapshot_id || row.room_charge_room_number || row.room_charge_guest_label || '').trim());
     if (missingRoomChargeContext) return setError('Select a room or guest before completing a room charge.');
     if (!browserOnline) {
@@ -1122,7 +1130,11 @@ export default function PosPage() {
     resumeOrder(order.id).then(after).catch((e) => setError(e.message || 'Failed to resume held order.'));
   }
   function addQuickAmount(amount) { setPayments((prev) => prev.map((row, idx) => idx === paymentPad.paymentIndex ? { ...row, amount_received: String(amount), amount_applied: row.amount_applied || String(cartTotals.total) } : row)); }
-  function setPaymentField(index, key, value) { setPayments((prev) => prev.map((row, idx) => idx === index ? { ...row, [key]: value } : row)); }
+  function setPaymentField(index, key, value) {
+    setPayments((prev) => prev.map((row, idx) => idx === index
+      ? editCheckoutPaymentField(row, key, value, { singleTender: prev.length === 1, orderTotal: cartTotals.total })
+      : row));
+  }
   function applyRoomChargeBooking(index, snapshotId) {
     const booking = inHouseBookings.find((row) => String(row.id) === String(snapshotId));
     setPayments((prev) => prev.map((row, idx) => {
@@ -1154,7 +1166,7 @@ export default function PosPage() {
     setPayments((prev) => prev.map((row, idx) => {
       if (idx !== paymentPad.paymentIndex) return row;
       const target = row.tender_type === 'room_charge' ? 'amount_applied' : paymentPad.target;
-      return { ...row, [target]: applyKeypadInput(row[target], key) };
+      return editCheckoutPaymentField(row, target, applyKeypadInput(row[target], key), { singleTender: prev.length === 1, orderTotal: cartTotals.total });
     }));
   }
   function applyBarcode() {
@@ -1427,13 +1439,14 @@ export default function PosPage() {
                 <label className="field">Tender<select value={row.tender_type} onChange={(e) => selectTender(idx, e.target.value)}>{TENDERS.map((t) => <option key={t} value={t}>{TENDER_LABELS[t] || t}</option>)}</select></label>
                 {row.tender_type !== 'room_charge' && <label className="field">Received<input type="number" inputMode="decimal" step="0.01" value={row.amount_received} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_received' })} onChange={(e) => setPaymentField(idx, 'amount_received', e.target.value)} /></label>}
                 <label className="field">Applied<input type="number" inputMode="decimal" step="0.01" value={row.amount_applied} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_applied' })} onChange={(e) => setPaymentField(idx, 'amount_applied', e.target.value)} /></label>
+                {tenderRequiresTransactionReference(row.tender_type) && <label className="field checkout-transaction-reference">Transaction reference (required)<input required value={row.reference_no || ''} placeholder="Enter the payment reference" onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>}
               </div>
               <div className="checkout-tender-actions">
                 {payments.length === 1 && <button type="button" className="secondary checkout-fill" onClick={() => fillSingleTenderAmount(idx, row.tender_type === 'cash')}>{row.tender_type === 'cash' ? 'Exact cash' : 'Apply order total'}</button>}
                 <details className="checkout-disclosure">
-                  <summary>Reference and routing</summary>
+                  <summary>{tenderRequiresTransactionReference(row.tender_type) ? 'Settlement routing' : 'Reference and routing'}</summary>
                   <div className="checkout-tender-fields">
-                    <label className="field">Reference<input value={row.reference_no} onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>
+                    {!tenderRequiresTransactionReference(row.tender_type) && <label className="field">Reference<input value={row.reference_no || ''} onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>}
                     {row.tender_type !== 'room_charge' && <label className="field">Settlement Account<input value={row.accounting_financial_account_id || ''} onChange={(e) => setPaymentField(idx, 'accounting_financial_account_id', e.target.value)} placeholder={row.tender_type === 'cash' ? String(currentRegister?.accounting_financial_account_id || '') : (TENDER_ACCOUNT_HINTS[row.tender_type] || 'Mapped account')} /></label>}
                   </div>
                 </details>
@@ -1477,9 +1490,9 @@ export default function PosPage() {
           <div className="payment-terminal-actions">
             {!!error && <p className="error-text" role="alert">{error}</p>}
             <p className="checkout-balance" aria-live="polite">
-              {paymentSummary.balanced ? 'Amount applied in full' : paymentSummary.remaining > 0 ? `${money(paymentSummary.remaining)} left to apply` : `${money(-paymentSummary.remaining)} over the order total`}
+              {paymentSummary.balanced ? (missingTransactionReference ? `Enter the ${TENDER_LABELS[missingTransactionReference.tender_type] || 'payment'} transaction reference` : 'Amount applied in full') : paymentSummary.remaining > 0 ? `${money(paymentSummary.remaining)} left to apply` : `${money(-paymentSummary.remaining)} over the order total`}
             </p>
-            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={!paymentSummary.balanced}><span>{folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
+            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={!paymentSummary.balanced || !!missingTransactionReference}><span>{folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
           </div>
         </div>
       </div>}
