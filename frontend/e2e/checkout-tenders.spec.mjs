@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { todayISO } from '../lib/posWorkspace.mjs';
 
-async function openCheckout(page, viewport = { width: 768, height: 1024 }) {
+async function openCheckout(page, viewport = { width: 768, height: 1024 }, { cashier = false, failBookingLookup = false, drawerOnly = false } = {}) {
   await page.setViewportSize(viewport);
   const writes = [];
   const businessDate = todayISO();
+  let lookupAvailable = !failBookingLookup;
   const order = { id: 991, order_no: 'DEMO-991', total_amount: 595, lines: [], payments: [] };
   await page.route('**/api/**', async (route) => {
     const { pathname } = new URL(route.request().url());
@@ -24,12 +25,19 @@ async function openCheckout(page, viewport = { width: 768, height: 1024 }) {
       }
       return route.fulfill({ status: 405, json: {} });
     }
+    if (pathname === '/api/room-charges/in-house-bookings' && !lookupAvailable) {
+      return route.fulfill({ status: 503, json: { detail: 'Fixture: unavailable' } });
+    }
     const replies = {
-      '/api/auth/me': { id: 1, username: 'checkout-review', role: 'owner', full_name: 'Checkout review' },
+      '/api/auth/me': { id: 1, username: 'checkout-review', role: cashier ? 'cashier' : 'owner', permissions: cashier ? ['pos.use'] : ['pos.use','settings.manage'], full_name: 'Checkout review' },
       '/api/catalog/items': [{ id: 71, external_sku_id: 'DEMO-1', menu_item_name: 'Reunion Platter', display_name: 'Reunion Platter', sku_code: 'DEMO-1', category_name: 'Mains', price: 595, is_active: true, is_available: true }],
       '/api/registers': [{ id: 1, name: 'Demo register', code: 'DEMO', default_order_type: 'dine_in', accounting_financial_account_id: 123 }],
       '/api/register-sessions': [{ id: 1, register_id: 1, register_name: 'Demo register', session_code: 'DEMO-SHIFT', business_date: businessDate, status: 'open' }],
-      '/api/room-charges/in-house-bookings': [{ id: 41, room_number: '302', guest_label: 'Demo Guest', stay_date: businessDate, beds24_booking_id: 'SAMPLE-302' }],
+      '/api/room-charges/in-house-bookings': [
+        { id: 41, room_number: '302', guest_label: 'Demo Guest', stay_date: businessDate, beds24_booking_id: 'SAMPLE-302', is_active: true },
+        { id: 42, room_number: '303', guest_label: 'Demo Guest', stay_date: businessDate, is_active: true },
+        { id: 43, room_number: '302', guest_label: 'Inactive Guest', stay_date: businessDate, is_active: false },
+      ],
       '/api/system-settings/table-layout': {},
       '/api/system-settings/receipt-profile': {},
       '/api/sync/status': { database: { ok: true }, accounting_api: { ok: true } },
@@ -37,6 +45,7 @@ async function openCheckout(page, viewport = { width: 768, height: 1024 }) {
     return route.fulfill({ json: replies[pathname] ?? [] });
   });
   await page.goto('/pos');
+  if (drawerOnly) return { writes };
   await page.getByRole('button', { name: 'Start Order First' }).click();
   await page.getByRole('button', { name: /Reunion Platter/ }).click();
   await page.getByRole('dialog', { name: 'Configure menu item' }).getByRole('button', { name: 'Add to Order' }).click();
@@ -45,7 +54,7 @@ async function openCheckout(page, viewport = { width: 768, height: 1024 }) {
   await page.locator('#order-cart-panel').getByRole('button', { name: /^Pay / }).click();
   const dialog = page.getByRole('dialog', { name: 'Payment', exact: true });
   await expect(dialog).toBeVisible();
-  return { dialog, writes };
+  return { dialog, writes, recoverBookings: () => { lookupAvailable = true; } };
 }
 
 async function verifyMockPayment(dialog, writes, tenderRecords, button = 'Pay Now') {
@@ -90,7 +99,7 @@ test('checkout split cash and GCash preserves entered references and routing', a
   await first.getByLabel('Received', { exact: true }).fill('340');
   await expect(first.getByLabel('Applied', { exact: true })).toHaveValue('300');
   await dialog.getByText('Split payment', { exact: true }).click();
-  await dialog.getByRole('button', { name: 'GCash remaining', exact: true }).click();
+  await dialog.getByRole('button', { name: /^GCash ₱295/ }).click();
   const second = dialog.getByRole('region', { name: 'Payment 2', exact: true });
   await expect(second.getByLabel('Applied', { exact: true })).toHaveValue('295');
   await first.getByLabel('Received', { exact: true }).fill('330');
@@ -149,16 +158,70 @@ for (const [method, label] of [['card', 'Card'], ['gcash', 'GCash'], ['bank_tran
   });
 }
 
-test('room charge requires guest context and passes the selected booking into folio payment', async ({ page }) => {
-  const { dialog, writes } = await openCheckout(page);
+test('cashier explicitly picks the correct verified folio after no match, with drawer tools hidden', async ({ page }) => {
+  const { dialog, writes } = await openCheckout(page, { width: 768, height: 1024 }, { cashier: true });
   await dialog.getByRole('combobox', { name: /^Tender/ }).selectOption('room_charge');
   await dialog.getByRole('button', { name: 'Apply order total', exact: true }).click();
   await expect(dialog.getByLabel('Received', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText('Supervisor folio details', { exact: true })).toHaveCount(0);
   const finalize = 'Finalize / Send to Folio';
-  await dialog.getByRole('button', { name: finalize, exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('Select a room or guest');
+  const pay = dialog.getByRole('button', { name: finalize, exact: true });
+  await expect(pay).toBeDisabled();
+  await page.keyboard.press('Control+Enter');
+  await expect(dialog.getByRole('alert')).toContainText('Choose a verified in-house booking');
   expect(writes).toEqual([]);
-  await dialog.getByRole('combobox', { name: /^In-House Booking/ }).selectOption('41');
-  await expect(dialog.getByLabel('Room Number', { exact: true })).toHaveValue('302');
+  const lookup = dialog.getByRole('searchbox', { name: 'Find an in-house room or guest' });
+  await lookup.fill('not a booking');
+  await expect(dialog.getByText(/No matching in-house booking/)).toBeVisible();
+  await lookup.fill('demo guest');
+  await expect(dialog.getByRole('list', { name: 'Matching in-house bookings' }).getByRole('button')).toHaveCount(2);
+  await expect(pay).toBeDisabled();
+  await lookup.fill('302');
+  await expect(dialog.getByRole('button', { name: /Inactive Guest/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: /^Room 302 · Demo Guest/ }).click();
+  await expect(dialog.getByText('Booking confirmed for this charge')).toBeVisible();
+  await expect(pay).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Change booking', exact: true }).click();
+  await expect(pay).toBeDisabled();
+  await lookup.fill('302');
+  await dialog.getByRole('button', { name: /^Room 302 · Demo Guest/ }).click();
   await verifyMockPayment(dialog, writes, [{ tender_type: 'room_charge', amount_applied: 595, amount_received: 0, accounting_financial_account_id: null, room_charge_booking_snapshot_id: 41, room_charge_room_number: '302', room_charge_beds24_booking_id: 'SAMPLE-302' }], finalize);
+});
+
+test('unavailable booking lookup recovers without writing payment or booking data', async ({ page }) => {
+  const { dialog, writes, recoverBookings } = await openCheckout(page, { width: 1024, height: 768 }, { cashier: true, failBookingLookup: true });
+  await dialog.getByRole('combobox', { name: /^Tender/ }).selectOption('room_charge');
+  await expect(dialog.getByText(/Bookings are temporarily unavailable/)).toBeVisible();
+  recoverBookings();
+  await dialog.getByRole('button', { name: 'Refresh bookings' }).click();
+  await dialog.getByRole('searchbox', { name: 'Find an in-house room or guest' }).fill('302');
+  await expect(dialog.getByRole('button', { name: /^Room 302 · Demo Guest/ })).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('balanced split never adds the full bill and manual empty rows cannot settle', async ({ page }) => {
+  const { dialog, writes } = await openCheckout(page, { width: 768, height: 1024 });
+  const pay = dialog.getByRole('button', { name: 'Pay Now', exact: true });
+  await dialog.getByRole('button', { name: 'Exact cash', exact: true }).click();
+  await dialog.getByText('Split payment', { exact: true }).click();
+  await expect(dialog.getByText(/The total is covered/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^GCash ₱/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Enter another payment manually', exact: true }).click();
+  await expect(pay).toBeDisabled();
+  await page.keyboard.press('Control+Enter');
+  await expect(dialog.getByRole('alert')).toContainText('Each payment needs an amount');
+  expect(writes).toEqual([]);
+});
+
+test('drawer close is reachable and never writes until the cashier confirms valid details', async ({ page }) => {
+  const { writes } = await openCheckout(page, { width: 1024, height: 768 }, { drawerOnly: true });
+  await expect(page.locator('.pos-spaces-screen')).toBeVisible();
+  await page.locator('.pos-tools-menu summary').click();
+  await page.getByRole('button', { name: 'Close Session', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Close register session' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+  await drawer.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(drawer).toBeHidden();
+  expect(writes).toEqual([]);
 });
