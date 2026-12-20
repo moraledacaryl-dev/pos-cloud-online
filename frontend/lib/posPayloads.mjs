@@ -57,7 +57,9 @@ export function buildPaymentWritePayload({
       return {
         tender_type: row.tender_type,
         amount_applied: amount(row.amount_applied),
-        amount_received: roomCharge ? 0 : amount(row.amount_received || row.amount_applied),
+        // A folio is not a received payment. Null is accepted by the non-cash
+        // validator and settlement records zero received for a room charge.
+        amount_received: roomCharge ? null : amount(row.amount_received || row.amount_applied),
         reference_no: row.reference_no || null,
         accounting_financial_account_id: row.accounting_financial_account_id
           ? Number(row.accounting_financial_account_id) : null,

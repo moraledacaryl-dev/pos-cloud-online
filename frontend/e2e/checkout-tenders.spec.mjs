@@ -21,6 +21,9 @@ async function openCheckout(page, viewport = { width: 768, height: 1024 }, { cas
         const incoherent = body.payments.some((row) => ['gcash', 'card', 'bank_transfer'].includes(row.tender_type) &&
           (!String(row.reference_no ?? '').trim() || Number(row.amount_received) !== Number(row.amount_applied)));
         if (incoherent) return route.fulfill({ status: 400, json: { detail: 'Electronic payments require a transaction reference and matching received and applied amounts.' } });
+        const invalidFolioReceipt = body.payments.some((row) => row.tender_type === 'room_charge' &&
+          row.amount_received != null && Number(row.amount_received) !== Number(row.amount_applied));
+        if (invalidFolioReceipt) return route.fulfill({ status: 400, json: { detail: 'Non-cash amount received must equal the applied amount.' } });
         return route.fulfill({ json: { ...order, status: body.payments.some((row) => row.tender_type === 'room_charge') ? 'folio_pending' : 'paid' } });
       }
       return route.fulfill({ status: 405, json: {} });
@@ -186,7 +189,7 @@ test('cashier explicitly picks the correct verified folio after no match, with d
   await expect(pay).toBeDisabled();
   await lookup.fill('302');
   await dialog.getByRole('button', { name: /^Room 302 · Demo Guest/ }).click();
-  await verifyMockPayment(dialog, writes, [{ tender_type: 'room_charge', amount_applied: 595, amount_received: 0, accounting_financial_account_id: null, room_charge_booking_snapshot_id: 41, room_charge_room_number: '302', room_charge_beds24_booking_id: 'SAMPLE-302' }], finalize);
+  await verifyMockPayment(dialog, writes, [{ tender_type: 'room_charge', amount_applied: 595, amount_received: null, accounting_financial_account_id: null, room_charge_booking_snapshot_id: 41, room_charge_room_number: '302', room_charge_beds24_booking_id: 'SAMPLE-302' }], finalize);
 });
 
 test('unavailable booking lookup recovers without writing payment or booking data', async ({ page }) => {

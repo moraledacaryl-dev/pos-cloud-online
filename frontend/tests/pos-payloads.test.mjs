@@ -118,7 +118,7 @@ test('room charges retain guest booking and service context without pretending c
   assert.deepEqual(charge, {
     tender_type: 'room_charge',
     amount_applied: 345,
-    amount_received: 0,
+    amount_received: null,
     reference_no: 'folio-5',
     accounting_financial_account_id: null,
     room_charge_service_type: 'signed_from_cafe',
