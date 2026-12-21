@@ -819,6 +819,9 @@ export default function PosPage() {
   function restoreOfflineDraft(draft) {
     if (!draft) return;
     if (draft.ownership_mismatch && !window.confirm('This draft was saved by another operator or register. Restore it only after confirming ownership and handover.')) return;
+    const uncertainPayment = draft.reason === 'payment-connection-failed';
+    paymentConfirmationUnknown.current = uncertainPayment;
+    setPaymentNeedsCheck(uncertainPayment);
     setCart(Array.isArray(draft.cart) ? draft.cart : []);
     setPayments(Array.isArray(draft.payments) && draft.payments.length ? draft.payments : [emptyPayment('', currentRegister?.accounting_financial_account_id || '')]);
     setGuestName(draft.guest_name || '');
@@ -832,7 +835,7 @@ export default function PosPage() {
     setSelectedLineId(null);
     setPaymentOpen(false);
     setTerminalScreen('order');
-    setNotice('Offline draft restored. Review the cart, session, table, and tender before saving or taking payment.');
+    setNotice(uncertainPayment ? 'Offline draft restored. Payment was not confirmed; verify Orders before taking payment.' : 'Offline draft restored. Review the cart, session, table, and tender before saving or taking payment.');
   }
   function deleteOfflineDraft(id) {
     removeOfflineDraft(id);
@@ -881,7 +884,7 @@ export default function PosPage() {
       const receipt = { ...settled, receipt_profile: receiptProfile };
       setReceiptPreview(receipt); saveLastReceipt(receipt, { ownerId: user?.id, registerId: currentSession?.register_id }); setLastReceipt(receipt); setPaymentOpen(false); setNotice(settled.status === 'folio_pending' ? `Order ${order.order_no} finalized to pending folio.` : `Order ${order.order_no} paid.`); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true });
     } catch (e) {
-      if (likelyConnectionError(e)) {
+      if (likelyConnectionError(e) || e?.status === 408 || Number(e?.status) >= 500) {
         paymentConfirmationUnknown.current = true;
         setPaymentNeedsCheck(true);
         const draft = saveCurrentOfflineDraft('payment-connection-failed');
