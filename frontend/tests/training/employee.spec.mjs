@@ -175,6 +175,20 @@ test('a short knowledge check is completed once using the assigned record',async
  const dialog=page.getByRole('dialog',{name:'Lesson overview'});
  await expect(dialog.getByRole('button',{name:'Start independent task',exact:true})).toHaveCount(0);
  await dialog.getByRole('button',{name:'Start knowledge check',exact:true}).click();
+ // Find the assigned order in the practice workspace and wait for evidence
+ // from the actual order search rather than relying on background page load.
+ const order=page.getByRole('button',{name:/^View details for order POS-/});
+ await expect(order).toHaveCount(1);
+ const number=(await order.innerText()).trim();
+ const searchResponse=page.waitForResponse(response=>{
+   const url=new URL(response.url());
+   return url.pathname==='/api/orders' && url.searchParams.get('q')===number
+     && response.request().method()==='GET' && response.ok();
+ });
+ await page.getByPlaceholder('Search order, guest, table, note').fill(number);
+ await searchResponse;
+ await order.click();
+ await expect(page.getByRole('region',{name:'Selected order details'})).not.toContainText('Select an order to inspect');
  const coach=page.getByRole('complementary',{name:'Practice instructions'});
  await coach.getByRole('radio',{name:'Verify the tender and reference, then use the existing paid order.'}).check();
  await coach.getByRole('button',{name:'Check my work',exact:true}).click();
