@@ -51,19 +51,26 @@ def create_app(root: Path, guard_network=True):
             raise HTTPException(401, "Return to Training and sign in to your practice profile.")
         return learner
 
-    def attempt_for(request, write=False):
+    def attempt_for(request, write=False, selected=None, lesson_only=False):
         learner = identity(request)
+        supplied = selected or request.headers.get("x-pos-training-attempt")
+        free = store.free(learner["id"]) if supplied and not lesson_only else None
+        if free and free["version"] == VERSION and supplied == free["id"]:
+            return learner, free
         attempt = store.attempt(learner)
         if not attempt or attempt["version"] != VERSION:
             raise HTTPException(409, "Choose a current lesson from your course.")
-        supplied = request.headers.get("x-pos-training-attempt")
         if (write or supplied) and supplied != attempt["id"]:
             raise HTTPException(409, "This practice changed in another tab. Return to your course to continue.")
         return learner, attempt
 
+    def practice_path(attempt):
+        prefix = "free-" if attempt["mode"] == "free" else "attempt-"
+        return root / (prefix + attempt["id"] + ".sqlite")
+
     def sandbox(request: Request):
         _, attempt = attempt_for(request)
-        path = root / ("attempt-" + attempt["id"] + ".sqlite")
+        path = practice_path(attempt)
         if path.is_symlink() or not path.is_file():
             raise HTTPException(409, "The practice file is unavailable. Keep your history and ask your trainer for help.")
         engine = engine_for(path)
@@ -163,7 +170,7 @@ def create_app(root: Path, guard_network=True):
         if method not in {"GET", "HEAD", "OPTIONS"}:
             if request.headers.get("origin") not in ORIGINS | {None} or request.headers.get("x-requested-with") != "HiddenOasisPOSTraining":
                 return reject(403, "Save practice work from the POS Training window.")
-        is_business = path.startswith("/api/") and not path.startswith("/api/training/")
+        is_business = path.startswith("/api/") and not path.startswith("/api/training/") and not (path == "/api/kitchen/stream" and method == "GET")
         if is_business:
             try:
                 learner, attempt = attempt_for(request, method not in {"GET", "HEAD"})
@@ -188,15 +195,19 @@ def create_app(root: Path, guard_network=True):
             if method not in {"GET", "HEAD"}:
                 if attempt["status"] != "active" and path != "/api/kitchen/stream-ticket":
                     return reject(409, "This attempt is preserved. Start a new practice to make further changes.")
-                from training.policy import allowed_change
+                from training.policy import allowed_change, allowed_free_change
 
-                if not allowed_change(path, method, BY_ID[attempt["lesson"]], attempt["fixture"]):
+                permitted = (
+                    allowed_free_change(path, method, learner["role"]) if attempt["mode"] == "free"
+                    else allowed_change(path, method, BY_ID[attempt["lesson"]], attempt["fixture"])
+                )
+                if not permitted:
                     return reject(403, "This change is outside the current practice. Your saved work was kept.")
         try:
             response = await call_next(request)
         except HTTPException as exc:
             response = reject(exc.status_code, exc.detail)
-        if is_business:
+        if is_business and attempt["mode"] != "free":
             store.execute(
                 "INSERT INTO events(attempt,path,method,status) VALUES (?,?,?,?)", (attempt["id"], path, method, response.status_code)
             )
@@ -260,10 +271,64 @@ def create_app(root: Path, guard_network=True):
         response.delete_cookie(ATTEMPT_COOKIE)
         return {"ok": True}
 
+    def public_free(free, role):
+        return {"id": free["id"], "route": "/kitchen" if role == "kitchen" else "/pos"} if free else None
+
+    def replace_free(learner, expected=None):
+        id = str(uuid.uuid4())
+        path = root / ("free-" + id + ".sqlite")
+        previous = None
+        committed = False
+        try:
+            fixture = prepare(path, {"id": "free-practice", "kind": "kitchenfinal" if learner["role"] == "kitchen" else "free"}, values(id, "free"), learner["role"])
+            with store.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                current = db.execute("SELECT id,version FROM free_practice WHERE learner_id=?", (learner["id"],)).fetchone()
+                if expected and (not current or current["id"] != expected or current["version"] != VERSION):
+                    raise HTTPException(409, "Practice was reset in another tab. Reopen Free Practice from Lessons.")
+                if not expected and current and current["version"] == VERSION:
+                    return public_free(current, learner["role"])
+                previous = current["id"] if current else None
+                db.execute(
+                    "INSERT OR REPLACE INTO free_practice(learner_id,id,version,fixture) VALUES (?,?,?,?)",
+                    (learner["id"], id, VERSION, json.dumps(fixture)),
+                )
+            committed = True
+        finally:
+            if not committed:
+                path.unlink(missing_ok=True)
+        if previous:
+            # A request already in progress can hold the previous local file open on Windows.
+            try:
+                (root / ("free-" + previous + ".sqlite")).unlink(missing_ok=True)
+            except PermissionError:
+                pass
+        return public_free({"id": id}, learner["role"])
+
+    @app.post("/api/training/free/open")
+    def open_free(request: Request):
+        learner = identity(request)
+        existing = store.free(learner["id"])
+        if existing and existing["version"] == VERSION:
+            return public_free(existing, learner["role"])
+        return replace_free(learner)
+
+    @app.post("/api/training/free/reset")
+    def reset_free(request: Request):
+        learner, attempt = attempt_for(request, True)
+        if attempt["mode"] != "free":
+            raise HTTPException(409, "Open Free Practice before resetting it.")
+        return replace_free(learner, expected=attempt["id"])
+
     @app.get("/api/training/me")
     def me(request: Request):
         learner = identity(request)
-        return {**report(learner), "attempt": public_attempt(store.attempt(learner))}
+        free = store.free(learner["id"])
+        return {
+            **report(learner),
+            "attempt": public_attempt(store.attempt(learner)),
+            "free_practice": public_free(free, learner["role"]) if free and free["version"] == VERSION else None,
+        }
 
     class Workspace(BaseModel):
         route: str = Field(max_length=80)
@@ -284,7 +349,10 @@ def create_app(root: Path, guard_network=True):
             raise HTTPException(422, "Keep this practice form within the supported size.")
         saved = json.loads(attempt.get("workspace") or "{}")
         saved[payload.route] = payload.state
-        store.execute("UPDATE attempts SET workspace=? WHERE id=?", (json.dumps(saved), attempt["id"]))
+        if attempt["mode"] == "free":
+            store.execute("UPDATE free_practice SET workspace=? WHERE id=?", (json.dumps(saved), attempt["id"]))
+        else:
+            store.execute("UPDATE attempts SET workspace=? WHERE id=?", (json.dumps(saved), attempt["id"]))
         return {"ok": True}
 
     class Start(BaseModel):
@@ -333,7 +401,7 @@ def create_app(root: Path, guard_network=True):
 
     @app.post("/api/training/draft")
     def draft(payload: Draft, request: Request):
-        _, attempt = attempt_for(request, True)
+        _, attempt = attempt_for(request, True, lesson_only=True)
         if attempt["status"] != "active":
             raise HTTPException(409, "This attempt is preserved. Start another practice to change it.")
         store.execute("UPDATE attempts SET step=?,note=?,answer=? WHERE id=?", (payload.step, payload.note, payload.answer, attempt["id"]))
@@ -341,7 +409,7 @@ def create_app(root: Path, guard_network=True):
 
     @app.post("/api/training/hint")
     def hint(request: Request):
-        learner, attempt = attempt_for(request, True)
+        learner, attempt = attempt_for(request, True, lesson_only=True)
         if attempt["status"] != "active":
             raise HTTPException(409, "This attempt is already preserved.")
         store.execute("UPDATE attempts SET hints=hints+1 WHERE id=?", (attempt["id"],))
@@ -349,7 +417,7 @@ def create_app(root: Path, guard_network=True):
 
     @app.post("/api/training/check")
     def check(request: Request):
-        learner, attempt = attempt_for(request, True)
+        learner, attempt = attempt_for(request, True, lesson_only=True)
         if attempt["status"] != "active":
             return public_attempt(attempt)
         lesson = BY_ID[attempt["lesson"]]
@@ -494,16 +562,17 @@ def create_app(root: Path, guard_network=True):
 
     @app.get("/api/kitchen/stream")
     async def practice_stream(request: Request, ticket: str, station: str = ""):
-        learner, attempt = attempt_for(request)
-        grant = stream_tickets.pop(ticket, None)
+        grant = stream_tickets.get(ticket)
+        learner = identity(request)
         if (
             not grant
             or grant["expires"] < time.monotonic()
             or grant["learner"] != learner["id"]
-            or grant["attempt"] != attempt["id"]
             or grant["station"] != station
         ):
             raise HTTPException(401, "This practice connection expired. Reopen the station view.")
+        attempt_for(request, selected=grant["attempt"])
+        stream_tickets.pop(ticket, None)
 
         async def frames():
             yield 'event: hello\ndata: {"training":true}\n\n'
