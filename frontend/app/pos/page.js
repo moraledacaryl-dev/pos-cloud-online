@@ -606,6 +606,26 @@ export default function PosPage() {
       ...(exactCash && row.tender_type === 'cash' ? { amount_received: String(cartTotals.total), cash_apply_manual: false } : {}),
     } : row) : prev);
   }
+  function remainingForPayment(rows, index) {
+    if (rows.length < 2 || rows.some((row) => num(row.amount_applied) < 0)) return null;
+    const row = rows[index];
+    const otherCents = rows.reduce((sum, entry, i) => sum + (i === index ? 0 : Math.round(num(entry.amount_applied) * 100)), 0);
+    const cents = Math.round(num(cartTotals.total) * 100) - otherCents;
+    if (cents <= 0 || cents === Math.round(num(row.amount_applied) * 100)) return null;
+    // Do not imply cash was collected, or override a recorded received amount.
+    const received = String(row.amount_received ?? '').trim();
+    const receivedCents = Math.round(num(received) * 100);
+    if (row.tender_type === 'cash' && receivedCents < cents) return null;
+    if (row.tender_type !== 'cash' && row.tender_type !== 'room_charge' && received && receivedCents !== cents) return null;
+    return (cents / 100).toFixed(2);
+  }
+  function fitRemainingPayment(index) {
+    setPayments((prev) => {
+      const remaining = remainingForPayment(prev, index);
+      return remaining === null ? prev : prev.map((row, i) =>
+        i === index ? editCheckoutPaymentField(row, 'amount_applied', remaining, { singleTender: false, orderTotal: cartTotals.total }) : row);
+    });
+  }
   function removePaymentRow(index) {
     setPayments((prev) => prev.length > 1 ? prev.filter((_, i) => i !== index) : prev);
     setPaymentPad((prev) => ({
@@ -1435,7 +1455,8 @@ export default function PosPage() {
               const selectedFolio = selectedCheckoutFolio(row, inHouseBookings);
               const roomQuery = row.room_charge_picker_query || '';
               const matchingFolios = findCheckoutFolios(inHouseBookings, roomQuery);
-              return <section key={idx} className="payment-row-card checkout-tender-row" aria-label={`Payment ${idx + 1}`}>
+              const correctionAmount = remainingForPayment(payments, idx);
+              return <section key={idx} className={`payment-row-card checkout-tender-row${payments.length > 1 ? ' is-split-tender' : ''}`} aria-label={`Payment ${idx + 1}`}>
               <div className="checkout-tender-head">
                 <h3>{payments.length > 1 ? `Payment ${idx + 1} · ${TENDER_LABELS[row.tender_type]}` : 'Payment method'}</h3>
                 {payments.length > 1 && <button type="button" className="secondary" onClick={() => removePaymentRow(idx)}>Remove</button>}
@@ -1447,6 +1468,7 @@ export default function PosPage() {
                 {tenderRequiresTransactionReference(row.tender_type) && <label className="field checkout-transaction-reference">Transaction reference (required)<input required value={row.reference_no || ''} placeholder="Enter the payment reference" onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>}
               </div>
               <div className="checkout-tender-actions">
+                {correctionAmount !== null && <button type="button" className="secondary checkout-fill" onClick={() => fitRemainingPayment(idx)}>Apply {money(correctionAmount)} to this payment</button>}
                 {payments.length === 1 && <button type="button" className="secondary checkout-fill" onClick={() => fillSingleTenderAmount(idx, row.tender_type === 'cash')}>{row.tender_type === 'cash' ? 'Exact cash' : 'Apply order total'}</button>}
                 {(canManageCheckout || !tenderRequiresTransactionReference(row.tender_type)) && <details className="checkout-disclosure">
                   <summary>{canManageCheckout ? (tenderRequiresTransactionReference(row.tender_type) ? 'Settlement routing' : 'Reference and routing') : 'Optional reference'}</summary>
@@ -1535,7 +1557,7 @@ export default function PosPage() {
           </div>
           <div className="payment-terminal-actions">
             {!!error && <p className="error-text" role="alert">{error}</p>}
-            <p className="checkout-balance" aria-live="polite">
+            <p className={`checkout-balance${paymentSummary.balanced ? '' : ' checkout-balance-needs-amount'}`} aria-live="polite">
               {paymentSummary.balanced ? (missingTransactionReference ? `Enter the ${TENDER_LABELS[missingTransactionReference.tender_type] || 'payment'} transaction reference` : missingCheckoutFolio ? 'Verify the guest booking to continue' : emptySplitPayment ? 'Enter amounts for all payments or remove an unused payment' : 'Amount applied in full') : paymentSummary.remaining > 0 ? `${money(paymentSummary.remaining)} left to apply` : `${money(-paymentSummary.remaining)} over the order total`}
             </p>
             <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={!paymentSummary.balanced || !!missingTransactionReference || missingCheckoutFolio || emptySplitPayment}><span>{folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>

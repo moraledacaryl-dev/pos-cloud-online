@@ -229,3 +229,30 @@ test('drawer close is reachable and never writes until the cashier confirms vali
   await expect(drawer).toBeHidden();
   expect(writes).toEqual([]);
 });
+
+for (const [orientation, viewport] of [
+  ['portrait', { width: 768, height: 1024 }],
+  ['landscape', { width: 1024, height: 768 }],
+]) {
+  test(`a split correction fits the order without rewriting cash received in tablet ${orientation}`, async ({ page }) => {
+    const { dialog, writes } = await openCheckout(page, viewport);
+    const cash = dialog.getByRole('region', { name: 'Payment 1', exact: true });
+    await cash.getByLabel('Received', { exact: true }).fill('300');
+    await dialog.getByText('Split payment', { exact: true }).click();
+    await dialog.getByRole('button', { name: /^GCash ₱295/ }).click();
+    const gcash = dialog.getByRole('region', { name: 'Payment 2', exact: true });
+    await gcash.getByLabel('Transaction reference (required)', { exact: true }).fill('DEMO-CORRECT');
+    await gcash.getByLabel('Received', { exact: true }).fill('260');
+    await gcash.getByLabel('Applied', { exact: true }).fill('260');
+    await expect(cash.getByRole('button', { name: /Apply ₱335/ })).toHaveCount(0);
+    await cash.getByLabel('Received', { exact: true }).fill('350');
+    await expect(dialog.getByRole('button', { name: 'Pay Now', exact: true })).toBeDisabled();
+    await cash.getByRole('button', { name: 'Apply ₱335.00 to this payment', exact: true }).click();
+    await expect(cash.getByLabel('Applied', { exact: true })).toHaveValue('335.00');
+    await expect(cash.getByLabel('Received', { exact: true })).toHaveValue('350');
+    await expect(gcash.getByLabel('Applied', { exact: true })).toHaveValue('260');
+    await expect(gcash.getByLabel('Transaction reference (required)', { exact: true })).toHaveValue('DEMO-CORRECT');
+    await expect(dialog.getByRole('button', { name: 'Pay Now', exact: true })).toBeEnabled();
+    expect(writes).toEqual([]);
+  });
+}
