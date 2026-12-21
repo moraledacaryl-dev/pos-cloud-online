@@ -554,3 +554,13 @@
 .cashier-checkout .checkout-folio-confirm span,
 .cashier-checkout .checkout-folio-confirm small { font-size: .78rem; }
 .cashier-checkout .checkout-folio-manager .checkout-tender-fields { margin: 8px 0; }
+
+.pos-page-root .cashier-checkout .checkout-tender-row.is-split-tender {
+  border: 1px solid #dce5f2;
+  border-radius: 12px;
+  padding: 10px clamp(10px, 2vw, 16px);
+  background: #fbfcff;
+}
+.cashier-checkout .checkout-tender-row.is-split-tender:focus-within { border-color: #8aa8ed; }
+.cashier-checkout :is(.checkout-amounts strong, .checkout-balance, .checkout-fill) { font-variant-numeric: tabular-nums; }
+.cashier-checkout .checkout-balance-needs-amount { color: #29498f; font-weight: 680; }
