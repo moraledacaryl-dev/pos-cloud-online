@@ -175,6 +175,12 @@ test('a short knowledge check is completed once using the assigned record',async
  const dialog=page.getByRole('dialog',{name:'Lesson overview'});
  await expect(dialog.getByRole('button',{name:'Start independent task',exact:true})).toHaveCount(0);
  await dialog.getByRole('button',{name:'Start knowledge check',exact:true}).click();
+ // The exercise requires evidence from the assigned order, not just the right answer.
+ // Explicitly inspect it even on native runners where the workspace loads more slowly.
+ const order=page.getByRole('button',{name:/^View details for order POS-/});
+ await expect(order).toHaveCount(1);
+ await order.click();
+ await expect(page.getByRole('region',{name:'Selected order details'})).not.toContainText('Select an order to inspect');
  const coach=page.getByRole('complementary',{name:'Practice instructions'});
  await coach.getByRole('radio',{name:'Verify the tender and reference, then use the existing paid order.'}).check();
  await coach.getByRole('button',{name:'Check my work',exact:true}).click();
