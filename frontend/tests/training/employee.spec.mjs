@@ -96,7 +96,8 @@ test('the split-payment lesson requires the visible GCash reference and records 
  const digital=payment.getByRole('region',{name:'Payment 2',exact:true});
  const required=digital.getByLabel('Transaction reference (required)',{exact:true});
  const pay=payment.getByRole('button',{name:'Pay Now',exact:true});
- await expect(required).toBeVisible();
+ await expect(required).toHaveAccessibleDescription('Enter the GCash reference for this payment.');
+ await expect(payment.locator('.checkout-live-totals')).toContainText('Remaining');
  await expect(pay).toBeDisabled();
  await required.fill('  ');
  await page.keyboard.press('Control+Enter');
@@ -104,6 +105,14 @@ test('the split-payment lesson requires the visible GCash reference and records 
  await required.fill(reference);
  await digital.getByText('Settlement routing',{exact:true}).click();
  await digital.getByLabel('Settlement Account',{exact:true}).fill('2');
+ const cash=payment.getByRole('region',{name:'Payment 1',exact:true});
+ await cash.getByLabel('Applied',{exact:true}).fill('99');
+ await expect(pay).toBeDisabled();
+ await cash.getByRole('button',{name:/^Apply .*100.* to this payment$/}).click();
+ await expect(cash.getByLabel('Applied',{exact:true})).toHaveValue('100.00');
+ await expect(cash.getByLabel('Received',{exact:true})).toHaveValue('100');
+ await expect(required).toHaveValue(reference);
+ await expect(pay).toBeEnabled();
  await pay.click();
  const receipt=page.getByRole('dialog',{name:'Sales invoice preview'});
  await receipt.getByRole('button',{name:'Close',exact:true}).click();
