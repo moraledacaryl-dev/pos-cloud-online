@@ -159,6 +159,8 @@ export default function PosPage() {
   const [paymentOpen, setPaymentOpen] = useState(false);
   const paymentInFlight = useRef(false);
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+  const paymentConfirmationUnknown = useRef(false);
+  const [paymentNeedsCheck, setPaymentNeedsCheck] = useState(false);
   const [configurator, setConfigurator] = useState({ open: false, group: null, item: null, profile: null, selections: null });
   const [assignTablePrompt, setAssignTablePrompt] = useState({ open: false, targetTable: '', pax: '', groupName: '' });
   const [tableAction, setTableAction] = useState({ open: false, mode: '', table: null, order: null, groupName: '', pax: '', targetTable: '' });
@@ -673,6 +675,8 @@ export default function PosPage() {
     setPaymentPad({ paymentIndex: nextIndex, target: tenderType === 'room_charge' ? 'amount_applied' : 'amount_received' });
   }
   function clearCart() {
+    paymentConfirmationUnknown.current = false;
+    setPaymentNeedsCheck(false);
     setCart([]); setGuestName(''); setTableLabel(''); setSeatCount(''); setOrderType(currentRegister?.default_order_type || 'dine_in'); setNote(''); setPayments([emptyPayment('', currentRegister?.accounting_financial_account_id || '')]); setCurrentOrderId(null); setCurrentOrderNo(''); setSelectedLineId(null); setDiscountApprovalUserId(null);
   }
   function beginOrderContext({ area = activeArea, label = '', pax = '', guest = '', type = 'dine_in' } = {}) {
@@ -852,7 +856,7 @@ export default function PosPage() {
     try { const order = await saveOrUpdateOrder(); if (status === 'held') { await holdOrder(order.id); setNotice(`Order ${order.order_no} held.`); } else setNotice(`Draft order ${order.order_no} saved.`); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true }); } catch (e) { if (likelyConnectionError(e)) { saveCurrentOfflineDraft(`connection-failed-${status}`); return; } setError(e.message || 'Failed to save order.'); }
   }
   async function handlePay() {
-    if (paymentInFlight.current) return;
+    if (paymentInFlight.current || paymentConfirmationUnknown.current) return;
     setError(''); setNotice('');
     if (!sessionId) return setError('Open or select a register session first.');
     if (!cart.length) return setError('Add at least one item to the cart.');
@@ -878,6 +882,8 @@ export default function PosPage() {
       setReceiptPreview(receipt); saveLastReceipt(receipt, { ownerId: user?.id, registerId: currentSession?.register_id }); setLastReceipt(receipt); setPaymentOpen(false); setNotice(settled.status === 'folio_pending' ? `Order ${order.order_no} finalized to pending folio.` : `Order ${order.order_no} paid.`); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true });
     } catch (e) {
       if (likelyConnectionError(e)) {
+        paymentConfirmationUnknown.current = true;
+        setPaymentNeedsCheck(true);
         const draft = saveCurrentOfflineDraft('payment-connection-failed');
         return setError(draft
           ? 'Connection failed before payment could be confirmed. The cart was saved locally; verify Orders before taking payment again.'
@@ -1567,16 +1573,17 @@ export default function PosPage() {
           <div className="payment-terminal-actions">
             <div className="checkout-amounts checkout-live-totals" aria-label="Payment totals">
               <div><span>Order total</span><strong>{money(cartTotals.total)}</strong></div>
-              <div><span>Received</span><strong>{money(payments.reduce((sum, row) => sum + (row.tender_type === 'room_charge' ? 0 : num(row.amount_received)), 0))}</strong></div>
+              <div><span>Received entered</span><strong>{money(payments.reduce((sum, row) => sum + (row.tender_type === 'room_charge' ? 0 : num(row.amount_received)), 0))}</strong></div>
               <div><span>Remaining</span><strong>{money(Math.max(0, paymentSummary.remaining))}</strong></div>
               <div><span>Change due</span><strong>{money(totalChange)}</strong></div>
               {folioApplied > 0 && <div><span>To room folio</span><strong>{money(folioApplied)}</strong></div>}
             </div>
             {!!error && <p className="error-text" role="alert">{error}</p>}
+            {paymentNeedsCheck && !error && <p className="error-text" role="alert">Payment not confirmed. Check Orders before attempting to take payment again.</p>}
             <p className={`checkout-balance${paymentSummary.balanced ? '' : ' checkout-balance-needs-amount'}`} aria-live="polite">
               {paymentSummary.balanced ? (missingTransactionReference ? `Enter the ${TENDER_LABELS[missingTransactionReference.tender_type] || 'payment'} transaction reference` : missingCheckoutFolio ? 'Verify the guest booking to continue' : emptySplitPayment ? 'Enter amounts for all payments or remove an unused payment' : 'Amount applied in full') : paymentSummary.remaining > 0 ? `${money(paymentSummary.remaining)} left to apply` : `${money(-paymentSummary.remaining)} over the order total`}
             </p>
-            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={paymentSubmitting || !paymentSummary.balanced || !!missingTransactionReference || missingCheckoutFolio || emptySplitPayment}><span>{paymentSubmitting ? 'Confirming…' : folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
+            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={paymentNeedsCheck || paymentSubmitting || !paymentSummary.balanced || !!missingTransactionReference || missingCheckoutFolio || emptySplitPayment}><span>{paymentSubmitting ? 'Confirming…' : folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
           </div>
         </div>
       </div>}
