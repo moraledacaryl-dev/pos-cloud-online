@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { todayISO } from '../lib/posWorkspace.mjs';
 
-async function openCheckout(page, viewport = { width: 768, height: 1024 }, { cashier = false, failBookingLookup = false, drawerOnly = false, rejectFirstPayment = false } = {}) {
+async function openCheckout(page, viewport = { width: 768, height: 1024 }, { cashier = false, failBookingLookup = false, drawerOnly = false, rejectFirstPayment = false, losePaymentResponse = false } = {}) {
   await page.setViewportSize(viewport);
   const writes = [];
   const businessDate = todayISO();
@@ -18,6 +18,7 @@ async function openCheckout(page, viewport = { width: 768, height: 1024 }, { cas
       if (method === 'POST' && pathname === '/api/orders') return route.fulfill({ json: { ...order, status: 'open' } });
       if (method === 'PUT' && pathname === '/api/orders/991') return route.fulfill({ json: { ...order, status: 'open' } });
       if (method === 'POST' && pathname === '/api/orders/991/pay') {
+        if (losePaymentResponse) return route.abort('connectionreset');
         if (rejectPayment) {
           rejectPayment = false;
           return route.fulfill({ status: 400, json: { detail: 'Fixture: payment rejected; no payment recorded.' } });
@@ -273,6 +274,7 @@ for (const [name, viewport] of [['portrait', { width: 768, height: 1024 }], ['la
     await dialog.getByLabel('Received', { exact: true }).fill('595');
     await dialog.getByRole('button', { name: 'Apply order total', exact: true }).click();
     await reference.focus();
+    await page.setViewportSize({ ...viewport, height: 490 });
     await expect(dialog.locator('.checkout-live-totals')).toBeInViewport();
     const pay = dialog.getByRole('button', { name: 'Pay Now', exact: true });
     await expect(pay).toBeInViewport();
@@ -288,3 +290,15 @@ for (const [name, viewport] of [['portrait', { width: 768, height: 1024 }], ['la
     expect(attempts[1].body.payments).toEqual(attempts[0].body.payments);
   });
 }
+
+test('an unconfirmed payment blocks another submission and preserves the checkout', async ({ page }) => {
+  const { dialog, writes } = await openCheckout(page, { width: 768, height: 1024 }, { losePaymentResponse: true });
+  await dialog.getByRole('button', { name: 'Exact cash', exact: true }).click();
+  const pay = dialog.getByRole('button', { name: 'Pay Now', exact: true });
+  await pay.click();
+  await expect(dialog.getByRole('alert')).toContainText(/verify Orders/i);
+  await expect(pay).toBeDisabled();
+  await expect(dialog.getByLabel('Received', { exact: true })).toHaveValue('595');
+  await page.keyboard.press('Control+Enter');
+  expect(writes.map(write => write.pathname)).toEqual(['/api/orders', '/api/orders/991/pay']);
+});
