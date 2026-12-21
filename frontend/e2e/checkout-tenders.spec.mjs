@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { todayISO } from '../lib/posWorkspace.mjs';
 
-async function openCheckout(page, viewport = { width: 768, height: 1024 }, { cashier = false, failBookingLookup = false, drawerOnly = false } = {}) {
+async function openCheckout(page, viewport = { width: 768, height: 1024 }, { cashier = false, failBookingLookup = false, drawerOnly = false, rejectFirstPayment = false, losePaymentResponse = false } = {}) {
   await page.setViewportSize(viewport);
   const writes = [];
   const businessDate = todayISO();
+  let rejectPayment = rejectFirstPayment;
   let lookupAvailable = !failBookingLookup;
   const order = { id: 991, order_no: 'DEMO-991', total_amount: 595, lines: [], payments: [] };
   await page.route('**/api/**', async (route) => {
@@ -15,7 +16,13 @@ async function openCheckout(page, viewport = { width: 768, height: 1024 }, { cas
       const body = route.request().postDataJSON();
       writes.push({ pathname, method, body });
       if (method === 'POST' && pathname === '/api/orders') return route.fulfill({ json: { ...order, status: 'open' } });
+      if (method === 'PUT' && pathname === '/api/orders/991') return route.fulfill({ json: { ...order, status: 'open' } });
       if (method === 'POST' && pathname === '/api/orders/991/pay') {
+        if (losePaymentResponse) return route.abort('connectionreset');
+        if (rejectPayment) {
+          rejectPayment = false;
+          return route.fulfill({ status: 400, json: { detail: 'Fixture: payment rejected; no payment recorded.' } });
+        }
         // Mirror the server's electronic reference guard. This fixture must not
         // accept a missing reference that production would reject.
         const incoherent = body.payments.some((row) => ['gcash', 'card', 'bank_transfer'].includes(row.tender_type) &&
@@ -256,3 +263,42 @@ for (const [orientation, viewport] of [
     expect(writes).toEqual([]);
   });
 }
+
+for (const [name, viewport] of [['portrait', { width: 768, height: 1024 }], ['landscape', { width: 1024, height: 768 }]]) {
+  test(`checkout keeps totals and tender entries after confirmed rejection in ${name}`, async ({ page }) => {
+    const { dialog, writes } = await openCheckout(page, viewport, { rejectFirstPayment: true });
+    await dialog.getByLabel('Tender').selectOption('gcash');
+    const reference = dialog.getByLabel('Transaction reference (required)', { exact: true });
+    await expect(reference).toHaveAccessibleDescription('Enter the GCash reference for this payment.');
+    await reference.fill('DEMO-RETRY');
+    await dialog.getByLabel('Received', { exact: true }).fill('595');
+    await dialog.getByRole('button', { name: 'Apply order total', exact: true }).click();
+    await reference.focus();
+    await page.setViewportSize({ ...viewport, height: 490 });
+    await expect(dialog.locator('.checkout-live-totals')).toBeInViewport();
+    const pay = dialog.getByRole('button', { name: 'Pay Now', exact: true });
+    await expect(pay).toBeInViewport();
+    await pay.click();
+    await expect(dialog.getByRole('alert')).toContainText('payment rejected');
+    await expect(reference).toHaveValue('DEMO-RETRY');
+    await expect(dialog.getByLabel('Applied', { exact: true })).toHaveValue('595');
+    await pay.click();
+    await expect(page.getByRole('dialog', { name: 'Sales invoice preview' })).toBeVisible();
+    expect(writes.filter(write => write.method === 'POST' && write.pathname === '/api/orders')).toHaveLength(1);
+    const attempts = writes.filter(write => write.pathname === '/api/orders/991/pay');
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].body.payments).toEqual(attempts[0].body.payments);
+  });
+}
+
+test('an unconfirmed payment blocks another submission and preserves the checkout', async ({ page }) => {
+  const { dialog, writes } = await openCheckout(page, { width: 768, height: 1024 }, { losePaymentResponse: true });
+  await dialog.getByRole('button', { name: 'Exact cash', exact: true }).click();
+  const pay = dialog.getByRole('button', { name: 'Pay Now', exact: true });
+  await pay.click();
+  await expect(dialog.getByRole('alert')).toContainText(/verify Orders/i);
+  await expect(pay).toBeDisabled();
+  await expect(dialog.getByLabel('Received', { exact: true })).toHaveValue('595');
+  await page.keyboard.press('Control+Enter');
+  expect(writes.map(write => write.pathname)).toEqual(['/api/orders', '/api/orders/991/pay']);
+});
