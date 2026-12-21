@@ -359,3 +359,55 @@ def test_notes_preserved_without_keyword_scoring_and_limits_fail_clearly(trainin
     ok(client.post("/api/training/draft", json={"note": note, "step": 1}))
     assert client.post("/api/training/draft", json={"note": "a" * 2001}).status_code == 422
     assert ok(client.get("/api/training/me"))["attempt"]["note"] == note
+
+
+def test_free_practice_resets_only_sample_data(training):
+    app, client, root = training
+    enrol(client, role="cashier")
+    lesson = begin(client, "cash-sale")
+    ok(client.post("/api/training/draft", json={"note": "Keep this lesson note."}))
+    before = ok(client.get("/api/training/report"))
+    free = ok(client.post("/api/training/free/open"))
+    assert free["route"] == "/pos"
+    assert ok(client.post("/api/training/free/open")) == free
+    client.headers["X-POS-Training-Attempt"] = free["id"]
+    order, = ok(client.get("/api/orders"))
+    ok(client.post(f"/api/orders/{order['id']}/pay", json={"payments": [
+        {"tender_type": "cash", "amount_applied": order["total_amount"], "amount_received": order["total_amount"]},
+    ]}))
+    assert ok(client.get("/api/orders"))[0]["status"] == "paid"
+    assert client.post("/api/training/check").status_code == 409
+    ok(client.post("/api/training/workspace", json={"route": "/pos", "state": {"draft": "sample"}}))
+
+    reset = ok(client.post("/api/training/free/reset"))
+    assert reset["id"] != free["id"]
+    assert not (root / f"free-{free['id']}.sqlite").exists()
+    assert client.get("/api/orders").status_code == 409
+    client.headers["X-POS-Training-Attempt"] = reset["id"]
+    assert ok(client.get("/api/orders"))[0]["status"] != "paid"
+    assert ok(client.get("/api/training/workspace?route=/pos")) == {"state": {}}
+    assert ok(client.get("/api/training/report")) == before
+    client.headers["X-POS-Training-Attempt"] = lesson["id"]
+    assert ok(client.get("/api/training/me"))["attempt"]["note"] == "Keep this lesson note."
+    assert fixture(app, client)["order"] == ok(client.get("/api/orders"))[0]["id"]
+    assert client.post("/api/training/free/reset").status_code == 409
+
+
+def test_free_practice_keeps_roles_and_learners_separate(training):
+    from fastapi.testclient import TestClient
+
+    app, client, _ = training
+    enrol(client, role="cashier", name="Sample cashier")
+    other = TestClient(app, headers=dict(client.headers))
+    enrol(other, role="kitchen", name="Sample kitchen")
+    free = ok(client.post("/api/training/free/open"))
+    own = ok(other.post("/api/training/free/open"))
+    assert own["route"] == "/kitchen"
+    other.headers["X-POS-Training-Attempt"] = free["id"]
+    assert other.get("/api/orders").status_code == 409
+    other.headers["X-POS-Training-Attempt"] = own["id"]
+    assert other.post("/api/orders", json={}).status_code == 403
+    client.headers["X-POS-Training-Attempt"] = free["id"]
+    assert client.get("/api/integrations").status_code == 403
+    assert client.post("/api/catalog/items/1/availability", json={}).status_code == 403
+    assert client.post("/api/training/resume", json={"id": free["id"]}).status_code == 404

@@ -53,3 +53,29 @@ def allowed_change(path, method, lesson, fixture):
     else:
         choices = patterns.get(kind, [])
     return any(method == verb and re.fullmatch(pattern, path) for verb, pattern in choices)
+
+
+
+def allowed_free_change(path, method, role):
+    """Allow only rehearsal actions on the learner's fictional workspace.
+
+    Source workflow permissions still apply; training never grants business roles.
+    """
+    counter = [
+        ("POST", r"/api/orders"),
+        ("PUT", r"/api/orders/\d+"),
+        ("POST", r"/api/orders/\d+/(?:hold|resume|pay|transfer-table)"),
+        ("POST", r"/api/register-sessions/(?:open|\d+/close)"),
+        ("POST", r"/api/cash-movements"),
+    ]
+    kitchen = [("POST", r"/api/kitchen/(?:stream-ticket|lines/\d+/status)")]
+    supervisor = [
+        ("POST", r"/api/orders/\d+/(?:merge-table|void|refunds)"),
+        ("PUT", r"/api/catalog/items/\d+/availability"),
+    ]
+    choices = {
+        "cashier": counter,
+        "kitchen": kitchen,
+        "manager": counter + kitchen + supervisor,
+    }.get(role, [])
+    return any(method == verb and re.fullmatch(pattern, path) for verb, pattern in choices)

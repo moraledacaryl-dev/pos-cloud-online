@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { attemptId, trainingApi } from './api';
+import { attemptId, rememberAttempt, trainingApi } from './api';
 import TrainingDialog from './TrainingDialog';
 import { flushPracticeWorkspace } from './usePracticeWorkspace';
 
@@ -11,6 +11,8 @@ function Marked({ children }) {
 }
 export default function PracticeCoach() {
   const [task, setTask] = useState(null);
+  const [free, setFree] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(true);
@@ -29,6 +31,10 @@ export default function PracticeCoach() {
   const [leaveOpen, setLeaveOpen] = useState(false);
   async function load() {
     const data = await trainingApi('/me');
+    if (data.free_practice?.id === attemptId()) {
+      setFree(true);
+      return;
+    }
     if (!data.attempt || data.attempt.id !== attemptId()) throw new Error('This practice changed in another tab. Return to your course and open the task you want to continue.');
     setTask(data.attempt); setNote(data.attempt.note); setAnswer(data.attempt.answer); setStep(data.attempt.step); loaded.current = true;
   }
@@ -55,6 +61,26 @@ export default function PracticeCoach() {
     try { if (task?.status === 'active') { await flushPracticeWorkspace(); await saveDraft({ note, answer, step }); } await action(); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   }
+  if (free) return <aside className="training-free-bar" aria-label="Free Practice">
+    <div><span className="practice-label">Free Practice</span><p>Sample data only · No grades</p></div>
+    <nav aria-label="Free Practice actions">
+      <Link href="/training">Back to Lessons</Link>
+      <button type="button" disabled={busy} onClick={() => { setError(''); setResetOpen(true); }}>Reset practice</button>
+    </nav>
+    {resetOpen && <TrainingDialog label="Reset Free Practice" onClose={() => { if (!busy) setResetOpen(false); }}>
+      <h2>Reset the sample workspace?</h2>
+      <p>This replaces the sample orders and drawer activity. It never changes your lesson progress.</p>
+      {error && <p className="training-error" role="alert">{error}</p>}
+      <div className="training-dialog-actions">
+        <button type="button" disabled={busy} onClick={() => setResetOpen(false)}>Keep practicing</button>
+        <button type="button" className="training-primary" disabled={busy} onClick={() => act(async () => {
+          const practice = await trainingApi('/free/reset', {});
+          rememberAttempt(practice.id);
+          window.location.assign(practice.route);
+        })}>Reset sample data</button>
+      </div>
+    </TrainingDialog>}
+  </aside>;
   const passed = task && ['passed', 'passed_with_help'].includes(task.status);
   return <aside className={`training-coach ${expanded ? 'expanded' : 'collapsed'}`} aria-label="Practice instructions">
     <header><span className="practice-label">Practice only</span><button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Hide instructions' : 'Show instructions'}</button></header>

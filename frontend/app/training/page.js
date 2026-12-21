@@ -63,6 +63,15 @@ export default function TrainingHome() {
       <button className="training-primary" disabled={busy}>{busy ? 'Opening…' : newPerson ? 'Start my course' : 'Continue'}</button></form><button className="training-text-button" onClick={() => { setNewPerson(!newPerson); setError(''); }}>{newPerson ? 'I already have a practice profile' : 'This is my first visit'}</button></div>
       <aside><h3>Use the practice records.</h3><p>You will see fictional guests, orders and money. Keep real guest details and live passwords out of this application.</p><h3>You can stop and return.</h3><p>Saved work and earlier results stay here. Use the same practice name and passcode next time.</p></aside></section>}
     {profile && <>
+      <nav aria-label="Training mode" className="training-mode-nav">
+        <span aria-current="page">Lessons</span>
+        <button type="button" disabled={busy} onClick={() => perform(async () => {
+          const practice = await trainingApi('/free/open', {});
+          rememberAttempt(practice.id);
+          window.location.assign(practice.route);
+        })}>Free Practice</button>
+        <small>Explore with sample orders, no grades. Your lessons stay as they are.</small>
+      </nav>
       <section className="training-progress"><div><strong>{completed.length} of {profile.total}</strong><span>tasks and checks completed</span></div><progress value={completed.length} max={profile.total} aria-label="Course progress" /><span>{profile.status}</span></section>
       {profile.reviews?.[0] && <section className="training-review-note"><h2>Trainer feedback</h2><p>{profile.reviews[0].note}</p><span>{profile.reviews[0].reviewer}</span></section>}
       {profile.attempt && <section className="training-continue"><div><span className="training-eyebrow">{profile.attempt.status === 'active' ? 'Your current task' : 'Last practice'}</span><h2>{profile.attempt.title}</h2><p>{profile.attempt.mode === 'review' ? 'Knowledge check' : profile.attempt.mode === 'independent' ? 'Independent task' : profile.attempt.mode === 'guided' ? 'Guided practice' : 'Practice with help available'}</p></div><button className="training-primary" disabled={busy} onClick={() => perform(async () => { const attempt = await trainingApi('/resume', { id: profile.attempt.id }); rememberAttempt(attempt.id); window.location.assign(attempt.route); })}>{profile.attempt.status === 'active' ? 'Continue task' : 'Review saved work'}</button></section>}

@@ -22,6 +22,7 @@ class Store:
             CREATE UNIQUE INDEX IF NOT EXISTS learner_name ON learners(lower(name));
             CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,learner_id TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,learner_id TEXT NOT NULL,lesson TEXT NOT NULL,mode TEXT NOT NULL,version TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',hints INTEGER NOT NULL DEFAULT 0,step INTEGER NOT NULL DEFAULT 0,fixture TEXT NOT NULL,answer TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',checks INTEGER NOT NULL DEFAULT 0,result TEXT NOT NULL DEFAULT '{}',started_at TEXT DEFAULT CURRENT_TIMESTAMP,finished_at TEXT);
+            CREATE TABLE IF NOT EXISTS free_practice(learner_id TEXT PRIMARY KEY REFERENCES learners(id),id TEXT NOT NULL UNIQUE,version TEXT NOT NULL,fixture TEXT NOT NULL,workspace TEXT NOT NULL DEFAULT '{}');
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,attempt TEXT NOT NULL,path TEXT NOT NULL,method TEXT NOT NULL,status INTEGER NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,learner_id TEXT NOT NULL,decision TEXT NOT NULL,note TEXT NOT NULL,reviewer TEXT NOT NULL,version TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
@@ -65,6 +66,12 @@ class Store:
         if row:
             row["fixture"] = json.loads(row["fixture"])
             row["result"] = json.loads(row["result"])
+        return row
+
+    def free(self, learner_id):
+        row = self.one("SELECT * FROM free_practice WHERE learner_id=?", (learner_id,))
+        if row:
+            row.update(mode="free", status="active", fixture=json.loads(row["fixture"]))
         return row
 
     def token(self, learner_id):
