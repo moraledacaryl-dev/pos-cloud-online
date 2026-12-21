@@ -270,6 +270,7 @@ for (const [name, viewport] of [['portrait', { width: 768, height: 1024 }], ['la
     const reference = dialog.getByLabel('Transaction reference (required)', { exact: true });
     await expect(reference).toHaveAccessibleDescription('Enter the GCash reference for this payment.');
     await reference.fill('DEMO-RETRY');
+    await dialog.getByLabel('Received', { exact: true }).fill('595');
     await dialog.getByRole('button', { name: 'Apply order total', exact: true }).click();
     await reference.focus();
     await expect(dialog.locator('.checkout-live-totals')).toBeInViewport();
