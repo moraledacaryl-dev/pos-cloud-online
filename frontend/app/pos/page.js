@@ -157,6 +157,8 @@ export default function PosPage() {
   const [closedSessionPacket, setClosedSessionPacket] = useState(null);
   const [paymentPad, setPaymentPad] = useState({ paymentIndex: 0, target: 'amount_received' });
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const paymentInFlight = useRef(false);
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [configurator, setConfigurator] = useState({ open: false, group: null, item: null, profile: null, selections: null });
   const [assignTablePrompt, setAssignTablePrompt] = useState({ open: false, targetTable: '', pax: '', groupName: '' });
   const [tableAction, setTableAction] = useState({ open: false, mode: '', table: null, order: null, groupName: '', pax: '', targetTable: '' });
@@ -850,6 +852,7 @@ export default function PosPage() {
     try { const order = await saveOrUpdateOrder(); if (status === 'held') { await holdOrder(order.id); setNotice(`Order ${order.order_no} held.`); } else setNotice(`Draft order ${order.order_no} saved.`); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true }); } catch (e) { if (likelyConnectionError(e)) { saveCurrentOfflineDraft(`connection-failed-${status}`); return; } setError(e.message || 'Failed to save order.'); }
   }
   async function handlePay() {
+    if (paymentInFlight.current) return;
     setError(''); setNotice('');
     if (!sessionId) return setError('Open or select a register session first.');
     if (!cart.length) return setError('Add at least one item to the cart.');
@@ -864,6 +867,8 @@ export default function PosPage() {
     if (payments.some((row) => !canSendCheckoutFolio(row, inHouseBookings, canManageCheckout))) return setError(ROOM_BOOKING_REQUIRED);
     if (payments.length > 1 && payments.some((row) => num(row.amount_applied) <= 0)) return setError('Each payment needs an amount. Enter the amount or remove the unused payment.');
     if (Math.abs(totalApplied - cartTotals.total) > 0.01) return setError('Applied payment must equal cart total.');
+    paymentInFlight.current = true;
+    setPaymentSubmitting(true);
     try {
       const order = await saveOrUpdateOrder();
       const settled = await payOrder(order.id, buildPaymentWritePayload({
@@ -879,6 +884,9 @@ export default function PosPage() {
           : 'Connection failed before payment could be confirmed and the offline draft could not be saved. Keep this screen open and verify Orders before taking payment again.');
       }
       setError(e.message || 'Failed to pay order.');
+    } finally {
+      paymentInFlight.current = false;
+      setPaymentSubmitting(false);
     }
   }
   function openQuickClose() {
@@ -1446,16 +1454,14 @@ export default function PosPage() {
             <button type="button" className="secondary" onClick={() => setPaymentOpen(false)}>Close</button>
           </div>
           <div className="modal-form stack-tight">
-            <div className="checkout-amounts">
-              <div><span>Order total</span><strong>{money(cartTotals.total)}</strong></div>
-              {totalChange > 0 && <div><span>Change due</span><strong>{money(totalChange)}</strong></div>}
-              {folioApplied > 0 && <div><span>To room folio</span><strong>{money(folioApplied)}</strong></div>}
-            </div>
             {payments.map((row, idx) => {
               const selectedFolio = selectedCheckoutFolio(row, inHouseBookings);
               const roomQuery = row.room_charge_picker_query || '';
               const matchingFolios = findCheckoutFolios(inHouseBookings, roomQuery);
               const correctionAmount = remainingForPayment(payments, idx);
+              const needsReference = tenderRequiresTransactionReference(row.tender_type) && !String(row.reference_no || '').trim();
+              const needsAmount = payments.length > 1 && num(row.amount_applied) <= 0;
+              const needsBooking = !canSendCheckoutFolio(row, inHouseBookings, canManageCheckout);
               return <section key={idx} className={`payment-row-card checkout-tender-row${payments.length > 1 ? ' is-split-tender' : ''}`} aria-label={`Payment ${idx + 1}`}>
               <div className="checkout-tender-head">
                 <h3>{payments.length > 1 ? `Payment ${idx + 1} · ${TENDER_LABELS[row.tender_type]}` : 'Payment method'}</h3>
@@ -1464,9 +1470,11 @@ export default function PosPage() {
               <div className="checkout-tender-fields">
                 <label className="field">Tender<select value={row.tender_type} onChange={(e) => selectTender(idx, e.target.value)}>{TENDERS.map((t) => <option key={t} value={t}>{TENDER_LABELS[t] || t}</option>)}</select></label>
                 {row.tender_type !== 'room_charge' && <label className="field">Received<input type="number" inputMode="decimal" step="0.01" value={row.amount_received} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_received' })} onChange={(e) => setPaymentField(idx, 'amount_received', e.target.value)} /></label>}
-                <label className="field">Applied<input type="number" inputMode="decimal" step="0.01" value={row.amount_applied} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_applied' })} onChange={(e) => setPaymentField(idx, 'amount_applied', e.target.value)} /></label>
-                {tenderRequiresTransactionReference(row.tender_type) && <label className="field checkout-transaction-reference">Transaction reference (required)<input required value={row.reference_no || ''} placeholder="Enter the payment reference" onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>}
+                <label className="field">Applied<input aria-invalid={needsAmount || undefined} aria-describedby={needsAmount ? `payment-${idx}-amount-help` : undefined} type="number" inputMode="decimal" step="0.01" value={row.amount_applied} onFocus={() => setPaymentPad({ paymentIndex: idx, target: 'amount_applied' })} onChange={(e) => setPaymentField(idx, 'amount_applied', e.target.value)} /></label>
+                {tenderRequiresTransactionReference(row.tender_type) && <label className="field checkout-transaction-reference">Transaction reference (required)<input required aria-invalid={needsReference || undefined} aria-describedby={needsReference ? `payment-${idx}-reference-help` : undefined} value={row.reference_no || ''} placeholder="Enter the payment reference" onChange={(e) => setPaymentField(idx, 'reference_no', e.target.value)} /></label>}
               </div>
+              {needsAmount && <p className="checkout-inline-help" id={`payment-${idx}-amount-help`}>Enter an amount applied or remove this payment.</p>}
+              {needsReference && <p className="checkout-inline-help" id={`payment-${idx}-reference-help`}>Enter the {TENDER_LABELS[row.tender_type]} reference for this payment.</p>}
               <div className="checkout-tender-actions">
                 {correctionAmount !== null && <button type="button" className="secondary checkout-fill" onClick={() => fitRemainingPayment(idx)}>Apply {money(correctionAmount)} to this payment</button>}
                 {payments.length === 1 && <button type="button" className="secondary checkout-fill" onClick={() => fillSingleTenderAmount(idx, row.tender_type === 'cash')}>{row.tender_type === 'cash' ? 'Exact cash' : 'Apply order total'}</button>}
@@ -1480,6 +1488,7 @@ export default function PosPage() {
               </div>
               {row.tender_type === 'room_charge' && <div className="checkout-folio">
                 <h4>Who should we charge?</h4>
+                {needsBooking && <p className="checkout-inline-help">Select a verified booking before charging this room.</p>}
                 {selectedFolio ? <div className="checkout-folio-confirm" role="status">
                   <div><span>Booking confirmed for this charge</span><strong>Room {selectedFolio.room_number} · {selectedFolio.guest_label || selectedFolio.guest_name}</strong><small>Stay date {selectedFolio.stay_date} · Charge will be sent to the guest folio.</small></div>
                   <button type="button" className="secondary" onClick={() => clearRoomChargeBooking(idx)}>Change booking</button>
@@ -1556,11 +1565,18 @@ export default function PosPage() {
             </div>
           </div>
           <div className="payment-terminal-actions">
+            <div className="checkout-amounts checkout-live-totals" aria-label="Payment totals">
+              <div><span>Order total</span><strong>{money(cartTotals.total)}</strong></div>
+              <div><span>Received</span><strong>{money(payments.reduce((sum, row) => sum + (row.tender_type === 'room_charge' ? 0 : num(row.amount_received)), 0))}</strong></div>
+              <div><span>Remaining</span><strong>{money(Math.max(0, paymentSummary.remaining))}</strong></div>
+              <div><span>Change due</span><strong>{money(totalChange)}</strong></div>
+              {folioApplied > 0 && <div><span>To room folio</span><strong>{money(folioApplied)}</strong></div>}
+            </div>
             {!!error && <p className="error-text" role="alert">{error}</p>}
             <p className={`checkout-balance${paymentSummary.balanced ? '' : ' checkout-balance-needs-amount'}`} aria-live="polite">
               {paymentSummary.balanced ? (missingTransactionReference ? `Enter the ${TENDER_LABELS[missingTransactionReference.tender_type] || 'payment'} transaction reference` : missingCheckoutFolio ? 'Verify the guest booking to continue' : emptySplitPayment ? 'Enter amounts for all payments or remove an unused payment' : 'Amount applied in full') : paymentSummary.remaining > 0 ? `${money(paymentSummary.remaining)} left to apply` : `${money(-paymentSummary.remaining)} over the order total`}
             </p>
-            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={!paymentSummary.balanced || !!missingTransactionReference || missingCheckoutFolio || emptySplitPayment}><span>{folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
+            <button type="button" className="primary pos-pay-button" onClick={handlePay} disabled={paymentSubmitting || !paymentSummary.balanced || !!missingTransactionReference || missingCheckoutFolio || emptySplitPayment}><span>{paymentSubmitting ? 'Confirming…' : folioApplied > 0 ? 'Finalize / Send to Folio' : 'Pay Now'}</span><strong aria-hidden="true">{money(cartTotals.total)}</strong></button>
           </div>
         </div>
       </div>}
