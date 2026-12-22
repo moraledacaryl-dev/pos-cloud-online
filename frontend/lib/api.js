@@ -170,6 +170,7 @@ export const deleteCatalogItem = (id) => request(`/catalog/items/${id}`, { metho
 export const syncCatalogFromInventory = () => request('/catalog/sync-from-inventory', { method: 'POST' });
 export const fetchRecipeDishes = (params = {}) => request(`/recipes/dishes${qs(params)}`);
 export const fetchRecipeDocuments = (params = {}) => request(`/recipes/${qs(params)}`);
+export const fetchTicketRecipe = (lineId, signal) => request(`/recipes/ticket/${encodeURIComponent(lineId)}`, { signal });
 export const fetchRecipePdf = (menuItemId) => blobRequest(`/recipes/${encodeURIComponent(menuItemId)}/pdf`);
 export const uploadRecipePdf = ({ menuItemId, file, title = '', notes = '' }) => request(`/recipes/${encodeURIComponent(menuItemId)}/pdf${qs({ filename: file?.name || 'recipe.pdf', title, notes })}`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: file });
 export const deleteRecipePdf = (menuItemId) => request(`/recipes/${encodeURIComponent(menuItemId)}`, { method: 'DELETE' });

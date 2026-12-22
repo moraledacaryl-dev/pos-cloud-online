@@ -5523,3 +5523,51 @@ button.danger {
     min-height: 44px;
   }
 }
+
+/* A quick, read-only reference: the live ticket board stays in view behind it. */
+.ticket-recipe-trigger { min-height: 44px; margin-inline-start: auto; padding: 7px 12px; }
+.ticket-recipe-drawer {
+  position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0;
+  width: min(100%, 420px); height: 100dvh; max-width: 100vw; max-height: 100dvh;
+  border: 0; border-inline-start: 1px solid var(--border, #d6dee5);
+  color: var(--text, #172233); background: var(--surface, #fff);
+  box-shadow: -16px 0 45px #09132a25; overflow-y: auto; overscroll-behavior: contain;
+}
+.ticket-recipe-drawer::backdrop { background: #101a333b; }
+.ticket-recipe-surface { min-height: 100%; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); }
+.ticket-recipe-heading { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border, #d6dee5); }
+.ticket-recipe-heading h2 { margin: 4px 0 0; overflow-wrap: anywhere; }
+.ticket-recipe-heading button { min-height: 44px; }
+.ticket-recipe-note { padding: 10px; background: #fff1c9; color: #322106; border-radius: 7px; }
+.ticket-recipe-steps { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.ticket-recipe-prep { border-top: 1px solid var(--border, #d6dee5); margin-top: 18px; }
+.ticket-recipe-prep summary { cursor: pointer; padding: 14px 0; font-weight: 650; }
+.ticket-recipe-reference { margin-top: 14px; }
+@media (max-width: 600px) {
+  .ticket-recipe-drawer { inset: auto 0 0; width: 100%; height: auto; max-height: 82dvh; border-radius: 18px 18px 0 0; border: 0; }
+}
+@media print { .ticket-recipe-trigger, .ticket-recipe-drawer { display: none !important; } }
+.kds-line-main.has-recipe { grid-template-columns: auto minmax(0,1fr) auto; align-items: center; column-gap: 8px; }
+button.ticket-recipe-trigger { background: #f3efff; color: #463397; border-color: #d8cff6; }
+.ticket-recipe-surface { background: linear-gradient(#f7f5ff, #fff 190px); }
+.ticket-recipe-heading h2 { font-size: 24px; }
+.ticket-recipe-heading .small { color: #634ba5; font-weight: 700; }
+.ticket-recipe-note { margin: 0 0 16px; }
+.ticket-recipe-section-label { margin: 0 0 10px; }
+.ticket-recipe-list { padding: 0; margin: 0; list-style: none; counter-reset: recipe-step; display: grid; gap: 7px; }
+.ticket-recipe-list li { counter-increment: recipe-step; display: grid; grid-template-columns: 25px minmax(0,1fr); align-items: baseline; gap: 9px; padding: 9px 10px; border: 1px solid #e5e2ef; border-radius: 9px; background: #fff; line-height: 1.35; }
+.ticket-recipe-list li::before { content: counter(recipe-step); font-weight: 700; color: #533ca4; background: #f0ebff; text-align: center; border-radius: 50%; width: 23px; line-height: 23px; }
+.ticket-recipe-prep { background: #f6f5fa; border: 1px solid #e5e1ef; padding: 0 12px; border-radius: 10px; }
+.ticket-recipe-prep p { margin-top: 0; }
+.ticket-recipe-dismiss { margin-top: 19px; }
+@media (min-width: 960px) {
+  .recipe-open .kds-ticket-grid { margin-inline-end: 400px; grid-template-columns: minmax(0, 1fr); }
+  .recipe-open .ticket-under-review { order: -1; outline: 2px solid #8f7cdb; outline-offset: -2px; }
+}
+.ticket-ingredient-block h4, .ticket-steps-label { margin: 10px 0 5px; font-size: 13px; color: #514181; }
+.ticket-ingredients { margin: 0 0 12px; padding: 0; list-style: none; border: 1px solid #e9e5f2; border-radius: 9px; background: white; }
+.ticket-ingredients li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; padding: 5px 9px; border-bottom: 1px solid #eeebf4; font-size: 13px; overflow-wrap: anywhere; }
+.ticket-ingredients li:last-child { border-bottom: 0; }
+.ticket-ingredients strong { white-space: normal; max-width: 120px; text-align: end; }
+.ticket-recipe-yield { margin: 0 0 7px; font-size: 13px; }
+.ticket-prep-content { padding-bottom: 12px; }
