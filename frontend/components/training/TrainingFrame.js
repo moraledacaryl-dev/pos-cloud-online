@@ -12,7 +12,7 @@ export default function TrainingFrame({ children }) {
   const course = pathname.startsWith('/training');
   useEffect(() => {
     if (!ENABLED) return;
-    if (pathname === '/login') window.location.replace('/training');
+    if (pathname === '/login' || pathname === '/change-password') window.location.replace('/training');
     function keepPracticeLocal(event) {
       const link = event.target.closest?.('a');
       if (!link?.href) return;
@@ -26,6 +26,7 @@ export default function TrainingFrame({ children }) {
     return () => document.removeEventListener('click', keepPracticeLocal, true);
   }, [pathname]);
   if (!ENABLED) return <CurrentUserProvider><AppShell>{children}</AppShell></CurrentUserProvider>;
+  if (ENABLED && pathname === '/change-password') return null;
   if (ENABLED && (course || pathname === '/login')) return <div className="training-root">{children}</div>;
   return <CurrentUserProvider><div className={ENABLED ? 'training-practice' : undefined}>
     <AppShell>{children}</AppShell>{ENABLED && <PracticeCoach />}

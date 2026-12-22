@@ -9,7 +9,7 @@ import Sidebar from './Sidebar';
 import SyncHealthBanner from './SyncHealthBanner';
 import { getRouteTitle } from '../lib/routes';
 
-const STANDALONE_ROUTES = new Set(['/login', '/customer-display']);
+const STANDALONE_ROUTES = new Set(['/login', '/customer-display', '/change-password']);
 const TERMINAL_ROUTES = new Set(['/pos']);
 const MOBILE_BREAKPOINT = 1000;
 
@@ -17,8 +17,8 @@ export default function AppShell({ children }) {
   const pathname = usePathname();
   const isStandalone = STANDALONE_ROUTES.has(pathname);
   const isTerminal = TERMINAL_ROUTES.has(pathname);
-  const showAppChrome = !isStandalone && !isTerminal;
   const { loaded, user } = useCurrentUser();
+  const showAppChrome = !isStandalone && !isTerminal && !user?.must_change_password;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef(null);
   const openerRef = useRef(null);

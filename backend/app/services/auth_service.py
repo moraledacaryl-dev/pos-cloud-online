@@ -6,10 +6,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.settings import looks_like_placeholder_secret, settings
-from app.models.entities import RefreshToken, User
+from app.models.entities import ManagerApproval, RefreshToken, User
 from app.services.permission_service import assign_user_roles, ensure_permissions_seed, list_roles
 
 ALGORITHM = 'HS256'
@@ -83,7 +84,7 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode('utf-8')).hexdigest()
 
 
-def create_refresh_token(db: Session, user: User, user_agent: str | None = None, ip_address: str | None = None) -> str:
+def create_refresh_token(db: Session, user: User, user_agent: str | None = None, ip_address: str | None = None, *, commit: bool = True) -> str:
     token = str(uuid.uuid4())
     expire = _utc_now() + timedelta(days=settings.refresh_token_expire_days)
     row = RefreshToken(
@@ -96,7 +97,10 @@ def create_refresh_token(db: Session, user: User, user_agent: str | None = None,
         ip_address=ip_address,
     )
     db.add(row)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return token
 
 
@@ -145,18 +149,33 @@ def revoke_refresh_token(db: Session, token: str):
     return {'ok': True}
 
 
-def revoke_all_sessions(db: Session, user: User | int, reason: str | None = None):
+def revoke_all_sessions(db: Session, user: User | int, reason: str | None = None, *, credential_change: bool = False, commit: bool = True):
     target = user if isinstance(user, User) else db.get(User, int(user))
     if not target:
         return {'ok': False, 'revoked_tokens': 0}
     target.session_version = int(target.session_version or 1) + 1
-    target.force_logout_after_text = _iso_now()
+    # Credentials and session generation change in a single transaction.
+    # Old tokens are invalid by generation. A second-resolution cutoff would
+    # also reject a fresh login in the same second, so do not retain it here.
+    revoked_at = _iso_now()
+    target.force_logout_after_text = None if credential_change else revoked_at
     active_tokens = db.query(RefreshToken).filter(RefreshToken.user_id == target.id, RefreshToken.revoked_at.is_(None)).all()
     for row in active_tokens:
-        row.revoked_at = target.force_logout_after_text
+        row.revoked_at = revoked_at
         db.add(row)
+    if credential_change:
+        # Approvals issued under old credentials must not revive once the
+        # employee has finished the password change.
+        db.query(ManagerApproval).filter(
+            or_(ManagerApproval.approved_by_user_id == target.id,
+                ManagerApproval.requested_by_user_id == target.id),
+            ManagerApproval.status == 'approved',
+        ).update({'status': 'expired'}, synchronize_session=False)
     db.add(target)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return {'ok': True, 'revoked_tokens': len(active_tokens), 'reason': reason, 'session_version': target.session_version, 'force_logout_after_text': target.force_logout_after_text}
 
 

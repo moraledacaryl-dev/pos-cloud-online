@@ -17,7 +17,8 @@ import psycopg
 
 BACKEND = Path(__file__).resolve().parents[1]
 PREVIOUS = "0012_catalog_pricing_rules"
-CURRENT = "0013_generic_selling_rules"
+PRICING = "0013_generic_selling_rules"
+CURRENT = "0014_staff_password_change"
 TABLES = (
     "users", "outlets", "registers", "register_sessions", "catalog_items",
     "pos_orders", "pos_order_lines", "pos_order_payments",
@@ -57,15 +58,17 @@ def db_state(url: str) -> tuple[str, set[str], dict[str, tuple[int, str]]]:
         columns = {
             item[0] for item in conn.execute(
                 "SELECT column_name FROM information_schema.columns "
-                "WHERE table_schema = 'public' AND table_name = 'catalog_items'"
+                "WHERE table_schema = 'public' AND table_name IN ('catalog_items', 'users')"
             )
         }
         digests = {}
         for table in TABLES:
-            # 0013-only nullable selling-rule fields cannot exist at 0012.
-            # Hash all other columns and all financial records across each step.
+            # 0013 selling rules and the 0014 pending-password flag do not
+            # exist at earlier revisions. Verify their state separately while
+            # hashing every original account and all financial records.
             expr = ("to_jsonb(t) - 'pricing_tags_json' - 'conditional_prices_json'"
-                    if table == "catalog_items" else "to_jsonb(t)")
+                    if table == "catalog_items" else
+                    "to_jsonb(t) - 'must_change_password'" if table == "users" else "to_jsonb(t)")
             rows = [
                 row[0] for row in conn.execute(
                     f"SELECT {expr} FROM {table} t ORDER BY id"
@@ -96,11 +99,15 @@ def verify(url: str, revision: str, baseline: dict[str, tuple[int, str]]) -> Non
     actual, columns, current = db_state(url)
     assert actual == revision, (actual, revision)
     for field in ("pricing_tags_json", "conditional_prices_json"):
-        assert (field in columns) == (revision == CURRENT), (field, revision)
+        assert (field in columns) == (revision != PREVIOUS), (field, revision)
+    assert ("must_change_password" in columns) == (revision == CURRENT)
+    if revision == CURRENT:
+        with psycopg.connect(url) as conn:
+            assert conn.execute("SELECT count(*) FROM users WHERE must_change_password").fetchone()[0] == 0
     assert current == baseline, "Migration changed synthetic financial/catalog source records"
 
 
-def migrate(url: str, *args: str, expect_failure: bool = False) -> None:
+def migrate(url: str, *args: str, expect_failure: bool = False, refusal: str = "0013 downgrade blocked: populated conditional pricing/tags") -> None:
     env = {
         **os.environ,
         "DATABASE_URL": url.replace("postgresql://", "postgresql+psycopg://", 1),
@@ -111,8 +118,8 @@ def migrate(url: str, *args: str, expect_failure: bool = False) -> None:
         timeout=120,
     )
     if expect_failure:
-        assert result.returncode != 0, "Destructive pricing migration rollback was accepted"
-        assert "0013 downgrade blocked: populated conditional pricing/tags" in (
+        assert result.returncode != 0, "Unsafe migration rollback was accepted"
+        assert refusal in (
             result.stderr + result.stdout
         ), "Downgrade refused for unexpected reason"
     else:
@@ -160,6 +167,25 @@ def main() -> None:
     verify(url, CURRENT, baseline)
     migrate(url, "check")
     print("PASS16_POPULATED_PRICING_DOWNGRADE_REFUSED=PASS", flush=True)
+
+    # Explicitly rehearse the immediate prior release and prove original
+    # credential hashes, session versions and account identity are preserved.
+    migrate(url, "downgrade", PRICING)
+    verify(url, PRICING, baseline)
+    migrate(url, "upgrade", CURRENT)
+    verify(url, CURRENT, baseline)
+    with psycopg.connect(url) as conn:
+        uid = conn.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()[0]
+        assert conn.execute("UPDATE users SET must_change_password = true WHERE id = %s", (uid,)).rowcount == 1
+    migrate(url, "downgrade", PRICING, expect_failure=True,
+            refusal="Cannot remove required password changes while staff have temporary passwords")
+    assert db_state(url)[0] == CURRENT
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT must_change_password FROM users WHERE id = %s", (uid,)).fetchone()[0] is True
+        conn.execute("UPDATE users SET must_change_password = false WHERE id = %s", (uid,))
+    verify(url, CURRENT, baseline)
+    migrate(url, "check")
+    print("PASS16_PENDING_PASSWORD_DOWNGRADE_REFUSED=PASS", flush=True)
     print(f"MIGRATION_CYCLE_ELAPSED_SECONDS={int(time.monotonic() - started)}")
     print("PASS16_SYNTHETIC_MIGRATION_REHEARSAL=PASS")
 

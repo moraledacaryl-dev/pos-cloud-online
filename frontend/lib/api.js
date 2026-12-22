@@ -70,18 +70,37 @@ async function refreshBrowserSession() {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       const refreshed = await rawRequest('/auth/refresh', { method: 'POST' });
-      if (!refreshed.res.ok) throw new Error(errorMessage(refreshed.data, 'Session expired'));
+      if (!refreshed.res.ok) {
+        const error = new Error(errorMessage(refreshed.data, 'Session expired'));
+        error.status = refreshed.res.status;
+        if (error.status === 401 && !POS_TRAINING && typeof window !== 'undefined' && window.location.pathname === '/pos') {
+          window.dispatchEvent(new Event('pos:auth-recovery-required'));
+        }
+        throw error;
+      }
       return refreshed.data;
     })().finally(() => { refreshPromise = null; });
   }
   return refreshPromise;
 }
 
+function redirectPasswordChange(res, data) {
+  if (!POS_TRAINING && res.status === 428 && data?.detail?.code === 'password_change_required'
+      && typeof window !== 'undefined' && window.location.pathname !== '/change-password') {
+    // An already-open terminal may contain unsent local work. It will lock
+    // operations and save that cart before navigating to sign-in.
+    if (window.location.pathname === '/pos') window.dispatchEvent(new Event('pos:auth-recovery-required'));
+    else window.location.replace('/change-password');
+  }
+}
+
 async function requestOnce(path, init = {}, retrying = false) {
   const { res, data } = await rawRequest(path, init);
+  redirectPasswordChange(res, data);
   if (res.status === 401 && !retrying && !String(path).startsWith('/auth/')) {
     await refreshBrowserSession();
     const retried = await rawRequest(path, init);
+    redirectPasswordChange(retried.res, retried.data);
     if (!retried.res.ok) {
       const error = new Error(errorMessage(retried.data));
       error.status = retried.res.status;
@@ -119,6 +138,7 @@ async function blobRequest(path, retrying = false) {
   if (!res.ok) {
     let data = null;
     try { data = await res.json(); } catch { data = null; }
+    redirectPasswordChange(res, data);
     throw new Error(errorMessage(data));
   }
   return res.blob();
@@ -154,6 +174,7 @@ export { API_BASE, request };
 export const bootstrap = () => request('/auth/bootstrap', { method: 'POST' });
 export const login = (payload) => request('/auth/login', { method: 'POST', body: JSON.stringify(payload) });
 export const me = () => request('/auth/me');
+export const changePassword = (payload) => request('/auth/change-password', { method: 'POST', body: JSON.stringify(payload) });
 export const fetchUsers = () => request('/auth/users');
 export const createUser = (payload) => request('/auth/users', { method: 'POST', body: JSON.stringify(payload) });
 export const updateUser = (id, payload) => request(`/auth/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) });

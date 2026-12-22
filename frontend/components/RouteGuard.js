@@ -14,10 +14,17 @@ export default function RouteGuard({ children }) {
   const { loaded, user } = useCurrentUser();
   const [loggingOut, setLoggingOut] = useState(false);
   const isLogin = normalized === '/login';
+  const isPasswordChange = normalized === '/change-password';
   const isCustomerDisplay = normalized === '/customer-display';
   const isPublic = isLogin || isCustomerDisplay;
   const route = getRouteMeta(normalized);
   const isKnownProtectedRoute = !!route && !isPublic;
+  const needsChange = Boolean(user?.must_change_password);
+
+  useEffect(() => {
+    if (!loaded || !needsChange || isPasswordChange) return;
+    window.location.replace('/change-password');
+  }, [isPasswordChange, loaded, needsChange]);
 
   useEffect(() => {
     if (isPublic || !loaded || user) return;
@@ -27,9 +34,10 @@ export default function RouteGuard({ children }) {
 
   useEffect(() => {
     if (!isLogin || !loaded || !user) return;
+    if (needsChange) return;
     const target = defaultRouteForUser(user);
     if (target && target !== '/login') window.location.replace(target);
-  }, [isLogin, loaded, user]);
+  }, [isLogin, loaded, needsChange, user]);
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -60,6 +68,12 @@ export default function RouteGuard({ children }) {
       </section>
     );
   }
+
+  if (needsChange && !isPasswordChange) {
+    return <section className="section"><h1>Change your temporary password</h1><p className="muted">Opening secure password setup…</p></section>;
+  }
+
+  if (isPasswordChange && loaded && user) return children;
 
   if (isLogin && loaded && user) {
     return (

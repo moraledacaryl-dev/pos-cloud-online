@@ -23,7 +23,11 @@ export default function LoginPage() {
     event.preventDefault();
     setError(''); setNotice(''); setLoading(true);
     try {
-      await login(form);
+      const result = await login(form);
+      if (result?.user?.must_change_password) {
+        window.location.replace('/change-password');
+        return;
+      }
       const searchParams = new URLSearchParams(window.location.search);
       const next = searchParams.get('next') || '/dashboard';
       window.location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';

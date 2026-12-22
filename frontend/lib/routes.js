@@ -39,7 +39,7 @@ export function getRouteMeta(pathname) {
 
 export function isKnownRoute(pathname) {
   const normalized = normalizeRoutePath(pathname);
-  return normalized === '/login' || normalized === '/customer-display' || !!getRouteMeta(normalized);
+  return normalized === '/login' || normalized === '/customer-display' || normalized === '/change-password' || !!getRouteMeta(normalized);
 }
 
 export function getRouteTitle(pathname) {
@@ -70,6 +70,7 @@ export function routeCanAccess(user, pathname) {
 }
 
 export function defaultRouteForUser(user) {
+  if (user?.must_change_password) return '/change-password';
   if (canAccess(user, 'pos.use')) return '/pos';
   if (canAccess(user, 'kitchen.view')) return '/kitchen';
   if (canAccess(user, 'dashboard.view')) return '/dashboard';

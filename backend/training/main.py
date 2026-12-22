@@ -184,6 +184,7 @@ def create_app(root: Path, guard_network=True):
                 "/api/auth/login",
                 "/api/auth/bootstrap",
                 "/api/auth/refresh",
+                "/api/auth/change-password",
                 "/api/auth/users",
                 "/api/registers/accounting-accounts/",
                 "/api/sync/run",

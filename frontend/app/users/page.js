@@ -59,10 +59,10 @@ export default function UsersPage() {
       let saved;
       if (form.id) {
         saved = await updateUser(form.id, payload);
-        setNotice('User updated.');
+        setNotice(payload.password ? 'Temporary password set. They must change it when they sign in.' : 'User updated.');
       } else {
         saved = await createUser(payload);
-        setNotice('User created.');
+        setNotice('User created. They must change their temporary password when they sign in.');
       }
       const userId = form.id || saved?.id;
       if (userId) await request(`/integrations/staff/user-links/${userId}`, { method: 'PUT', body: JSON.stringify({ staff_identity_id: form.staff_identity_id ? Number(form.staff_identity_id) : null }) });
@@ -114,9 +114,10 @@ export default function UsersPage() {
 
       <details className="section admin-create-disclosure" open={!!form.id}>
         <summary><span><strong>{form.id ? 'Edit user' : 'Add a POS user'}</strong><small>Credentials, staff link, and permissions</small></span><span className="summary-action">{form.id ? 'Editing' : 'Open form'}</span></summary>
+        <p className="muted">New and reset passwords are temporary. Staff choose a personal password on their next sign-in.</p>
         <form className="form-grid" style={{ marginTop: 12 }} onSubmit={handleSubmit}>
           <label className="field">Username<input required value={form.username} disabled={!!form.id} onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))} /></label>
-          <label className="field">Password<input required={!form.id} type="password" placeholder={form.id ? 'Leave blank to keep current password' : ''} value={form.password} onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))} /></label>
+          <label className="field">Temporary password<input required={!form.id} minLength={12} maxLength={256} autoComplete="new-password" type="password" placeholder={form.id ? 'Leave blank to keep current password' : 'At least 12 characters'} value={form.password} onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))} /></label>
           <label className="field">Full Name<input value={form.full_name} onChange={(e) => setForm((prev) => ({ ...prev, full_name: e.target.value }))} /></label>
           <label className="field">Primary Role<select value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value }))}>{['owner', 'manager', 'cashier', 'kitchen', 'cafe', 'barista'].map((role) => <option key={role} value={role}>{role === 'cafe' ? 'Café' : role === 'barista' ? 'Barista' : role}</option>)}</select></label>
           <label className="field">Staff Identity<select value={form.staff_identity_id} onChange={(e) => setForm((prev) => ({ ...prev, staff_identity_id: e.target.value }))}><option value="">Not linked</option>{staffIdentities.map((identity) => { const taken = identity.linked_user_id && identity.linked_user_id !== form.id; return <option key={identity.id} value={identity.id} disabled={taken}>{identity.employee_code} · {identity.display_name}{identity.department ? ` · ${identity.department}` : ''}{!identity.active ? ' · inactive' : ''}{taken ? ' · linked' : ''}</option>; })}</select></label>
@@ -137,7 +138,7 @@ export default function UsersPage() {
           <tbody>
             {filteredUsers.map((row) => {
               const linked = linkedIdentity(row);
-              return <tr key={row.id}><td>{row.username}</td><td>{row.full_name || '-'}</td><td>{linked ? <><strong>{linked.employee_code}</strong><div className="small muted">{linked.display_name}</div></> : <span className="muted">Not linked</span>}</td><td>{row.role}</td><td>{(row.roles || []).map((role) => role.name).join(', ') || '-'}</td><td><span className={`badge ${row.is_active ? 'success' : 'warn'}`}>{row.is_active ? 'active' : 'inactive'}</span></td><td><div className="row wrap"><button type="button" className="secondary" onClick={() => editUser(row)}>Edit</button><button type="button" className="secondary" onClick={() => setPendingArchive(row)}>{row.is_active ? 'Archive' : 'Reactivate'}</button></div></td></tr>;
+              return <tr key={row.id}><td>{row.username}</td><td>{row.full_name || '-'}</td><td>{linked ? <><strong>{linked.employee_code}</strong><div className="small muted">{linked.display_name}</div></> : <span className="muted">Not linked</span>}</td><td>{row.role}</td><td>{(row.roles || []).map((role) => role.name).join(', ') || '-'}</td><td><span className={`badge ${row.is_active ? 'success' : 'warn'}`}>{row.is_active ? 'active' : 'inactive'}</span>{row.must_change_password && <div className="small muted">Password change needed</div>}</td><td><div className="row wrap"><button type="button" className="secondary" onClick={() => editUser(row)}>Edit</button><button type="button" className="secondary" onClick={() => setPendingArchive(row)}>{row.is_active ? 'Archive' : 'Reactivate'}</button></div></td></tr>;
             })}
             {!filteredUsers.length && <tr><td colSpan="7" className="muted">No users found.</td></tr>}
           </tbody>
@@ -150,6 +151,7 @@ export default function UsersPage() {
               <article className="user-mobile-card" key={row.id}>
                 <div className="user-mobile-card-head"><div><strong>{row.full_name || row.username}</strong><div className="small muted">@{row.username}</div></div><span className={`badge ${row.is_active ? 'success' : 'warn'}`}>{row.is_active ? 'active' : 'inactive'}</span></div>
                 <dl className="user-mobile-meta">
+                  {row.must_change_password && <div><dt>Password</dt><dd>Change needed</dd></div>}
                   <div><dt>Staff Identity</dt><dd>{linked ? <><strong>{linked.employee_code}</strong><span>{linked.display_name}</span></> : 'Not linked'}</dd></div>
                   <div><dt>Primary Role</dt><dd>{row.role}</dd></div>
                   <div><dt>Assigned Roles</dt><dd>{(row.roles || []).map((role) => role.name).join(', ') || '-'}</dd></div>

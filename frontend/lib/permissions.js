@@ -22,6 +22,7 @@ export const ROLE_PERMISSION_FALLBACKS = {
 ROLE_PERMISSION_FALLBACKS.barista = [...ROLE_PERMISSION_FALLBACKS.cafe];
 
 export function effectivePermissions(user) {
+  if (user?.must_change_password) return new Set();
   const explicit = Array.isArray(user?.permissions) ? user.permissions.filter(Boolean) : [];
   const role = String(user?.role || '').trim().toLowerCase();
   const fallback = ROLE_PERMISSION_FALLBACKS[role] || [];
