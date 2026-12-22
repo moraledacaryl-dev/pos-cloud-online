@@ -1,10 +1,18 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, StrictBool
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_any_permissions, require_permissions
 from app.db.database import get_db
+from app.models.entities import SystemSetting
 from app.schemas.common import SystemSettingsUpdate
+from app.services.audit_service import write_audit_log
+from app.services.permission_service import OPERATIONAL_ROLE_DEFAULTS, operational_role_access
 from app.services.pos_service import save_setting_json, setting_json
+from app.services.security_admin_policy import is_privileged_role_name
 
 router = APIRouter()
 SENSITIVE_SYNC_FIELDS = {'api_token', 'integration_secret'}
@@ -70,6 +78,53 @@ DEFAULT_TABLE_LAYOUT = {
         {'id': 'cabana', 'area': 'Pool', 'code': 'Cabana', 'x': 68, 'y': 66, 'seats': 6, 'shape': 'cabana'},
     ],
 }
+
+
+class WorkspaceAccessInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    tickets: StrictBool
+    terminal: StrictBool
+    recipes: StrictBool
+
+
+@router.get('/role-access')
+def get_role_access(db: Session = Depends(get_db), user=Depends(require_permissions('settings.manage'))):
+    return {
+        'roles': {code: operational_role_access(db, code) for code in OPERATIONAL_ROLE_DEFAULTS},
+        'can_edit': is_privileged_role_name(user.role),
+    }
+
+
+@router.put('/role-access/{code}')
+def update_role_access(code: str, payload: WorkspaceAccessInput, db: Session = Depends(get_db),
+                       user=Depends(require_permissions('settings.manage'))):
+    if not is_privileged_role_name(user.role):
+        raise HTTPException(403, 'Only an owner or administrator can change workspace permissions.')
+    if code not in OPERATIONAL_ROLE_DEFAULTS:
+        raise HTTPException(404, 'That operational role does not exist.')
+    selected = payload.model_dump()
+    if not any(selected.values()):
+        raise HTTPException(422, 'Select at least one workspace. To block sign-in, deactivate the user.')
+    key = f'operational_role_access.{code}'
+    row = db.query(SystemSetting).filter_by(key=key).with_for_update().first()
+    before = operational_role_access(db, code)
+    if before == selected:
+        return {'role': code, 'access': selected}
+    if row is None:
+        row = SystemSetting(key=key)
+    row.value_json = json.dumps(selected)
+    row.updated_by = user.username
+    db.add(row)
+    try:
+        db.flush()
+        write_audit_log(db, action='security.role_workspace_access_updated', entity_type='system_setting',
+                        entity_id=row.id, actor_user_id=user.id, actor_username=user.username,
+                        details={'role': code, 'previous': before, 'access': selected}, commit=False)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, 'Another settings change finished first. Refresh and try again.') from None
+    return {'role': code, 'access': selected}
 
 
 @router.get('')

@@ -47,7 +47,7 @@ const ROLE_CASES = [
     username: process.env.E2E_KITCHEN_USERNAME || 'ci-kitchen',
     password: process.env.E2E_KITCHEN_PASSWORD || 'CiKitchenPassword-2026!',
     allowed: new Set([
-      '/dashboard', '/kitchen', '/kitchen-board', '/bar', '/expo', '/catalog', '/recipes',
+      '/kitchen', '/kitchen-board', '/bar', '/expo', '/recipes',
     ]),
   },
 ];

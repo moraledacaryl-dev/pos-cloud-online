@@ -17,7 +17,7 @@ export const ALLOWED = {
     '/dashboard', '/pos', '/orders', '/registers', '/sessions',
     '/cash-movements', '/room-charges', '/catalog', '/recipes',
   ]),
-  kitchen: new Set(['/dashboard', '/kitchen', '/kitchen-board', '/bar', '/expo', '/catalog', '/recipes']),
+  kitchen: new Set(['/kitchen', '/kitchen-board', '/bar', '/expo', '/recipes']),
 };
 const SMOKE_ROUTES = new Set(['/dashboard', '/pos', '/orders', '/catalog', '/settings', '/users', '/kitchen']);
 const SPECIAL_FAILURE_ROUTES = ['/dashboard', '/pos', '/orders', '/sync'];

@@ -50,6 +50,7 @@ import { buildOrderWritePayload, buildPaymentWritePayload } from '../../lib/posP
 import { loadLastReceipt, printCloseSessionPacket, printReceipt, saveLastReceipt } from '../../lib/receipt';
 import { listOfflineDrafts, removeOfflineDraft, saveOfflineDraft } from '../../lib/offlineDrafts';
 import { useCurrentUser } from '../../lib/useCurrentUser';
+import { canAccess } from '../../lib/permissions';
 import { useDialogFocus } from '../../lib/useDialogFocus';
 import ManagerOverrideModal from '../../components/ManagerOverrideModal';
 import { applyKeypadInput, calculatePaymentModal, rankCatalogItems, summarizeTerminalHealth } from '../../lib/ui_contracts.mjs';
@@ -1324,6 +1325,10 @@ export default function PosPage() {
                 )}
               </div>
             </details>
+            {['cafe', 'barista'].includes(user?.role) && canAccess(user, 'kitchen.view') && (
+              <Link href="/kitchen?station=cafe" target="_blank" rel="noopener noreferrer" className="terminal-exit-link"
+                aria-label="Café tickets (opens in a new tab)">Café tickets ↗</Link>
+            )}
             <Link href="/dashboard" className="terminal-exit-link">Exit POS</Link>
           </div>
         </div>

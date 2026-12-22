@@ -389,10 +389,12 @@ lesson(
         "Open the correct station view.",
         "Find {table} and the assigned item.",
         "Read its quantity and special instruction.",
+        "Tap Recipe to check the ingredients for one order and the service steps.",
+        "Open Preparation recipe only for batch details. Tap outside to return.",
         "Check the status before choosing Start.",
     ],
     "Read the ticket before starting. Start records that preparation is in progress.",
-    "The station or item is wrong: confirm it with service staff before preparing anything.",
+    "The station, item, or recipe link is wrong or missing: confirm it before preparing anything.",
     "When should you choose Start?",
     "When you have read the ticket and preparation is beginning.",
     ["On every new ticket immediately, whether work has begun or not.", "After service just to clear the ticket."],
@@ -924,3 +926,16 @@ lesson(
 LESSONS.sort(key=lambda row: row["module"])
 
 BY_ID = {row["id"]: row for row in LESSONS}
+
+
+def for_role(lesson, role):
+    if role != "kitchen":
+        return lesson
+    if lesson["id"] == "find-work":
+        return {**lesson, "route": "/kitchen",
+                "steps": ["Open the practice screen.", "Find the Kitchen ticket board.", "Return to the lesson and answer the check."]}
+    if lesson["id"] == "handover":
+        return {**lesson, "route": "/kitchen",
+                "steps": ["Read the active and held tickets.", "Check the notes and items waiting at the pass.",
+                          "Name the colleague taking over and the next action."]}
+    return lesson
