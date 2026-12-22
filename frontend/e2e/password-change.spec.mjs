@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { todayISO } from '../lib/posWorkspace.mjs';
 
 for (const [width, height] of [[1180, 820], [820, 1180]]) {
   test(`temporary password blocks direct POS entry and unlocks after change on ${width}x${height}`, async ({ page }) => {
@@ -28,7 +29,7 @@ for (const [width, height] of [[1180, 820], [820, 1180]]) {
     await page.getByLabel('New password', { exact: true }).fill('Synthetic-Private-456');
     await page.getByLabel('Confirm new password', { exact: true }).fill('Synthetic-Private-457');
     await action.click();
-    await expect(page.getByRole('alert')).toContainText('do not match');
+    await expect(page.getByText('The new passwords do not match.', { exact: true })).toBeVisible();
     expect(submissions).toEqual([]);
     await page.getByLabel('Confirm new password', { exact: true }).fill('Synthetic-Private-456');
     await action.click();
@@ -59,7 +60,7 @@ test('expired terminal preserves the same employee’s unsent cart and never pos
     const data = {
       '/api/catalog/items': [{ id: 21, menu_item_name: 'Recovery meal', display_name: 'Recovery meal', sku_code: 'TEST-MEAL', category_name: 'Food', price: 100, is_active: true, is_available: true }],
       '/api/registers': [{ id: 1, code: 'TEST', name: 'Test register', default_order_type: 'takeout' }],
-      '/api/register-sessions': [{ id: 1, register_id: 1, register_name: 'Test register', session_code: 'TEST-SHIFT', status: 'open' }],
+      '/api/register-sessions': [{ id: 1, register_id: 1, register_name: 'Test register', session_code: 'TEST-SHIFT', business_date: todayISO(), status: 'open' }],
       '/api/sync/status': { database: { ok: true }, accounting_api: { ok: true } },
     };
     return route.fulfill({ json: data[path] ?? [] });
