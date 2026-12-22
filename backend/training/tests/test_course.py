@@ -411,3 +411,16 @@ def test_free_practice_keeps_roles_and_learners_separate(training):
     assert client.get("/api/integrations").status_code == 403
     assert client.post("/api/catalog/items/1/availability", json={}).status_code == 403
     assert client.post("/api/training/resume", json={"id": free["id"]}).status_code == 404
+
+
+def test_ticket_recipe_uses_fictional_training_card(training):
+    app, client, _ = training
+    enrol(client, role="kitchen")
+    begin(client, "acknowledge", "review")
+    row = fixture(app, client)
+    response = client.get(f"/api/recipes/ticket/{row['line']}")
+    assert response.headers["X-POS-Environment"] == "isolated-training"
+    card = ok(response)
+    assert card["recipe_version"] == "Fictional practice card"
+    assert card["prep_yield"] == "8 practice portions"
+    assert ok(client.get("/api/recipes/ticket/999999")) == {"availability": "unlinked"}

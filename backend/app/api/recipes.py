@@ -12,8 +12,19 @@ from app.services.recipe_service import (
     list_recipe_documents,
     upsert_recipe_document,
 )
+from app.services.ticket_recipe_service import get_ticket_recipe
 
 router = APIRouter()
+
+
+@router.get('/ticket/{line_id}')
+async def ticket_recipe(line_id: int, response: Response, db: Session = Depends(get_db),
+                        user=Depends(require_permissions('kitchen.view', 'recipes.view'))):
+    response.headers['Cache-Control'] = 'no-store'
+    card = await get_ticket_recipe(db, line_id)
+    if card is None:
+        raise HTTPException(status_code=404, detail='This ticket item is no longer available.')
+    return card
 
 
 @router.get('/dishes')

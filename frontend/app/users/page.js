@@ -39,7 +39,8 @@ export default function UsersPage() {
       return [row.username, row.full_name, row.role, linked?.employee_code, linked?.display_name, ...(row.roles || []).map((r) => r.name)].some((v) => String(v || '').toLowerCase().includes(needle));
     });
   }, [users, userLinks, q]);
-  const primaryRoleId = useMemo(() => roles.find((row) => row.name === form.role)?.id || null, [roles, form.role]);
+  const primaryRoleId = useMemo(() => roles.find((row) => row.code === form.role)?.id || null, [roles, form.role]);
+  const workspaceRole = ['kitchen', 'cafe', 'barista'].includes(form.role);
   const canSaveUser = !!form.username.trim() && (!!form.id || !!form.password.trim()) && (form.role_ids || []).length > 0;
 
   useEffect(() => {
@@ -117,12 +118,13 @@ export default function UsersPage() {
           <label className="field">Username<input required value={form.username} disabled={!!form.id} onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))} /></label>
           <label className="field">Password<input required={!form.id} type="password" placeholder={form.id ? 'Leave blank to keep current password' : ''} value={form.password} onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))} /></label>
           <label className="field">Full Name<input value={form.full_name} onChange={(e) => setForm((prev) => ({ ...prev, full_name: e.target.value }))} /></label>
-          <label className="field">Primary Role<select value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value }))}>{['owner', 'manager', 'cashier', 'kitchen'].map((role) => <option key={role} value={role}>{role}</option>)}</select></label>
+          <label className="field">Primary Role<select value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value }))}>{['owner', 'manager', 'cashier', 'kitchen', 'cafe', 'barista'].map((role) => <option key={role} value={role}>{role === 'cafe' ? 'Café' : role === 'barista' ? 'Barista' : role}</option>)}</select></label>
           <label className="field">Staff Identity<select value={form.staff_identity_id} onChange={(e) => setForm((prev) => ({ ...prev, staff_identity_id: e.target.value }))}><option value="">Not linked</option>{staffIdentities.map((identity) => { const taken = identity.linked_user_id && identity.linked_user_id !== form.id; return <option key={identity.id} value={identity.id} disabled={taken}>{identity.employee_code} · {identity.display_name}{identity.department ? ` · ${identity.department}` : ''}{!identity.active ? ' · inactive' : ''}{taken ? ' · linked' : ''}</option>; })}</select></label>
           <label className="field">Active<select value={String(!!form.is_active)} onChange={(e) => setForm((prev) => ({ ...prev, is_active: e.target.value === 'true' }))}><option value="true">Active</option><option value="false">Inactive</option></select></label>
           <div style={{ gridColumn: '1 / -1' }}>
             <div className="small muted" style={{ marginBottom: 8 }}>Assigned roles</div>
-            <div className="row wrap">{roles.map((row) => <button key={row.id} type="button" className={`stat-chip ${(form.role_ids || []).includes(row.id) ? 'active' : ''}`} aria-pressed={(form.role_ids || []).includes(row.id)} disabled={row.id === primaryRoleId} title={row.id === primaryRoleId ? 'The primary role is always assigned.' : undefined} onClick={() => toggleRole(row.id)}>{row.name}</button>)}</div>
+            {workspaceRole && <p className="small muted">This primary role uses workspace permissions from Settings.</p>}
+            <div className="row wrap">{roles.map((row) => <button key={row.id} type="button" className={`stat-chip ${(form.role_ids || []).includes(row.id) ? 'active' : ''}`} aria-pressed={(form.role_ids || []).includes(row.id)} disabled={row.id === primaryRoleId || workspaceRole} title={row.id === primaryRoleId ? 'The primary role is always assigned.' : undefined} onClick={() => toggleRole(row.id)}>{row.name}</button>)}</div>
           </div>
           <div className="row wrap"><button className="primary" type="submit" disabled={!canSaveUser}>{form.id ? 'Update User' : 'Save User'}</button>{form.id && <button type="button" className="secondary" onClick={() => setForm(blankForm)}>Cancel Edit</button>}</div>
         </form>

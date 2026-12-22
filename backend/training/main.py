@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from training.curriculum import BY_ID, LESSONS, MODULES, ROLES, SOURCE, VERSION
+from training.curriculum import BY_ID, LESSONS, MODULES, ROLES, SOURCE, VERSION, for_role
 from training.safety import configure, install_network_guard
 from training.store import Store, hash_pin, valid_pin
 
@@ -38,7 +38,7 @@ def create_app(root: Path, guard_network=True):
     from app.api import api_router
     from app.api.deps import get_current_user, require_permissions
     from app.db.database import get_db
-    from app.models.entities import User
+    from app.models.entities import PosOrderLine, User
     from training.scenarios import engine_for, prepare, values, verify
 
     store = Store(root)
@@ -96,7 +96,8 @@ def create_app(root: Path, guard_network=True):
     def public_attempt(attempt):
         if not attempt:
             return None
-        lesson = BY_ID[attempt["lesson"]]
+        learner = store.learner(attempt["learner_id"])
+        lesson = for_role(BY_ID[attempt["lesson"]], learner["role"])
         fixture = attempt["fixture"]
         rng = random.Random(attempt["id"])
         choices = [lesson["correct"], *lesson["wrong"]]
@@ -420,7 +421,7 @@ def create_app(root: Path, guard_network=True):
         learner, attempt = attempt_for(request, True, lesson_only=True)
         if attempt["status"] != "active":
             return public_attempt(attempt)
-        lesson = BY_ID[attempt["lesson"]]
+        lesson = for_role(BY_ID[attempt["lesson"]], learner["role"])
         engine = engine_for(root / ("attempt-" + attempt["id"] + ".sqlite"))
         try:
             with Session(engine) as db:
@@ -584,6 +585,24 @@ def create_app(root: Path, guard_network=True):
             yield "event: stream_expiring\ndata: {}\n\n"
 
         return StreamingResponse(frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-store"})
+
+    @app.get("/api/recipes/ticket/{line_id}")
+    def demo_ticket_recipe(line_id: int, request: Request, db: Session = Depends(get_db),
+                           _=Depends(require_permissions("kitchen.view", "recipes.view"))):
+        # Training never calls live Inventory. Only the assigned fictional item
+        # can show the illustrative card in this participant's local database.
+        _, attempt = attempt_for(request)
+        line = db.get(PosOrderLine, line_id)
+        if not line or line.catalog_item_id != attempt["fixture"].get("item_id"):
+            return {"availability": "unlinked"}
+        return {
+            "availability": "available", "recipe_version": "Fictional practice card",
+            "service_ingredients": "Practice base | 1 portion\nPractice garnish | 1 portion",
+            "service_steps": "Check the assigned ticket and note.\nSet out one labeled practice portion.",
+            "prep_ingredients": "Practice base | 1 demo batch",
+            "prep_steps": "Review the batch label.\nCount and label the practice portions.",
+            "prep_yield": "8 practice portions",
+        }
 
     app.include_router(api_router, prefix="/api")
     return app

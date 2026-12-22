@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchAccountingHealth, getSystemSettings, seedDefaults, updateSystemSettings } from '../../lib/api';
 import ActionModal from '../../components/ActionModal';
+import OperationalRoleAccess from '../../components/OperationalRoleAccess';
 
 const PATH_FIELDS = [
   ['integration_token_path', 'Integration Token Path', '/auth/integration/token'],
@@ -139,6 +140,8 @@ export default function SettingsPage() {
         {!!notice && <p className="notice-text" style={{ marginTop: 8 }}>{notice}</p>}
         {!!error && <p className="error-text" style={{ marginTop: 8 }}>{error}</p>}
       </section>
+
+      <OperationalRoleAccess />
 
       <section className="section">
         <h2>Accounting Sync</h2>

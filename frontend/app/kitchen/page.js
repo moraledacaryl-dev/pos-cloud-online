@@ -5,6 +5,8 @@ import { fetchKitchenTickets, updateKitchenLineStatus } from '../../lib/api';
 import { createKitchenStreamTicket, kitchenStreamUrl } from '../../lib/kdsStream';
 import { badgeClass, kitchenStatusLabel, sourceLabel, statusBadgeClass, useGroupedKitchenTickets } from '../../lib/kitchen';
 import ActionModal from '../../components/ActionModal';
+import TicketRecipeDrawer from '../../components/TicketRecipeDrawer';
+import { useCurrentUser } from '../../lib/useCurrentUser';
 
 const STATIONS = [
   { key: '', label: 'All' },
@@ -68,6 +70,10 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const [connectionState, setConnectionState] = useState('connecting');
   const [newTicketCount, setNewTicketCount] = useState(0);
   const [partialLine, setPartialLine] = useState(null);
+  const [recipeLine, setRecipeLine] = useState(null);
+  const recipeOpener = useRef(null);
+  const { can } = useCurrentUser();
+  const canViewRecipe = can('recipes.view');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [lastRefreshAt, setLastRefreshAt] = useState(null);
   const seenRef = useRef(new Set());
@@ -186,6 +192,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
 
   useEffect(() => {
     const onKey = (e) => {
+      if (recipeLine) return;
       if (e.key.toLowerCase() === 'r') loadTickets().catch(() => {});
       if (e.key === '1') setView('active');
       if (e.key === '2') setView('held');
@@ -198,7 +205,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [station, view, soundEnabled]);
+  }, [station, view, soundEnabled, recipeLine]);
 
   const grouped = useGroupedKitchenTickets(tickets);
   const allDay = useMemo(() => allDayRows(tickets), [tickets]);
@@ -250,9 +257,10 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   function renderLine(line) {
     return (
       <div key={line.line_id} className={`kds-line status-${line.kitchen_status || 'queued'}`}>
-        <div className="kds-line-main">
+        <div className={`kds-line-main${canViewRecipe ? ' has-recipe' : ''}`}>
           <strong>{Number(line.quantity || 1)}x</strong>
           <span>{line.item_name_snapshot}</span>
+          {canViewRecipe && <button type="button" className="secondary ticket-recipe-trigger" aria-label={`Recipe for ${line.item_name_snapshot}`} onClick={(event) => { recipeOpener.current = event.currentTarget; setRecipeLine(line); }}>Recipe</button>}
         </div>
         {line.note && <div className="kds-line-note">{line.note}</div>}
         <div className="kds-line-meta">
@@ -266,7 +274,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   }
 
   return (
-    <div className="kds-page">
+    <div className={`kds-page${recipeLine ? ' recipe-open' : ''}`}>
       <audio ref={audioRef} src="/sounds/kds-alert.wav" preload="auto" />
 
       <section className="section kds-topbar">
@@ -326,7 +334,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
       ) : (
         <section className="kds-ticket-grid">
           {grouped.map((ticket) => (
-            <article key={ticket.key} className={`kds-ticket priority-${ticket.priority || 'normal'}`}>
+            <article key={ticket.key} className={`kds-ticket priority-${ticket.priority || 'normal'}${recipeLine?.order_id === ticket.order_id ? ' ticket-under-review' : ''}`}>
               <header className="kds-ticket-header">
                 <div>
                   <h2>{ticket.order_no || `#${ticket.order_id}`}</h2>
@@ -343,6 +351,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
           {!grouped.length && <section className="section"><p className="muted">No tickets in this view.</p></section>}
         </section>
       )}
+      {recipeLine && canViewRecipe && <TicketRecipeDrawer key={recipeLine.line_id} line={recipeLine} onClose={() => { setRecipeLine(null); requestAnimationFrame(() => recipeOpener.current?.focus()); }} />}
       <ActionModal
         open={!!partialLine}
         title={`Mark ${partialLine?.item_name_snapshot || 'item'} partially ready`}

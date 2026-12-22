@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
+
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.entities import Permission, Role, RolePermission, User, UserPermissionOverride, UserRole
+from app.models.entities import Permission, Role, RolePermission, SystemSetting, User, UserPermissionOverride, UserRole
 from app.schemas.permissions import RoleCreate, RoleUpdate
 
 DEFAULT_PERMISSION_DEFS = [
@@ -36,7 +38,9 @@ DEFAULT_ROLES = [
     ('owner', 'Owner', 'Full access to all POS functions.'),
     ('manager', 'Manager', 'Register, session, cash, and reporting access.'),
     ('cashier', 'Cashier', 'Can use POS, create orders, and collect payments.'),
-    ('kitchen', 'Kitchen', 'Kitchen screen access only.'),
+    ('kitchen', 'Kitchen', 'Kitchen workflow. Workspace access is configurable in Settings.'),
+    ('cafe', 'Café', 'Café workflow. Workspace access is configurable in Settings.'),
+    ('barista', 'Barista', 'Barista workflow. Workspace access is configurable in Settings.'),
 ]
 
 ROLE_PERMISSION_PRESETS = {
@@ -51,8 +55,45 @@ ROLE_PERMISSION_PRESETS = {
         'dashboard.view', 'pos.use', 'orders.manage', 'catalog.view', 'registers.view', 'sessions.manage', 'cash.manage', 'room_charges.view', 'room_charges.manage',
         'recipes.view',
     },
-    'kitchen': {'dashboard.view', 'kitchen.view', 'catalog.view', 'recipes.view'},
+    'kitchen': {'kitchen.view', 'recipes.view'},
+    'cafe': {
+        'dashboard.view', 'pos.use', 'orders.manage', 'catalog.view', 'registers.view',
+        'sessions.manage', 'cash.manage', 'room_charges.view', 'room_charges.manage',
+        'recipes.view', 'kitchen.view',
+    },
 }
+ROLE_PERMISSION_PRESETS['barista'] = set(ROLE_PERMISSION_PRESETS['cafe'])
+
+OPERATIONAL_ROLE_DEFAULTS = {
+    'kitchen': {'tickets': True, 'terminal': False, 'recipes': True},
+    'cafe': {'tickets': True, 'terminal': True, 'recipes': True},
+    'barista': {'tickets': True, 'terminal': True, 'recipes': True},
+}
+OPERATIONAL_ROLE_FEATURES = {
+    'tickets': {'kitchen.view'},
+    'terminal': ROLE_PERMISSION_PRESETS['cashier'] - {'recipes.view'},
+    'recipes': {'recipes.view'},
+}
+
+
+def operational_role_access(db: Session, code: str):
+    defaults = OPERATIONAL_ROLE_DEFAULTS[code]
+    row = db.query(SystemSetting).filter_by(key=f'operational_role_access.{code}').first()
+    if row:
+        try:
+            data = json.loads(row.value_json)
+            if isinstance(data, dict) and set(data) == set(defaults) and all(type(v) is bool for v in data.values()):
+                return data
+        except (TypeError, ValueError):
+            pass
+        # A damaged override must never restore checkout privileges.
+        return {'tickets': True, 'terminal': False, 'recipes': True}
+    return dict(defaults)
+
+
+def operational_role_permission_keys(db: Session, code: str) -> set[str]:
+    return {permission for feature, enabled in operational_role_access(db, code).items()
+            if enabled for permission in OPERATIONAL_ROLE_FEATURES[feature]}
 
 
 def _norm(value: str | None) -> str | None:
@@ -182,7 +223,12 @@ def list_roles(db: Session, *, active_only: bool = False):
     if active_only:
         query = query.filter(Role.is_active == True)
     rows = query.order_by(Role.name.asc()).all()
-    return [_serialize_role(row) for row in rows]
+    result = [_serialize_role(row) for row in rows]
+    for role in result:
+        if role['code'] in OPERATIONAL_ROLE_DEFAULTS:
+            role['permission_keys'] = sorted(operational_role_permission_keys(db, role['code']))
+            role['permission_count'] = len(role['permission_keys'])
+    return result
 
 
 def create_role(db: Session, payload: RoleCreate):
@@ -288,11 +334,24 @@ def get_user_permission_keys(db: Session, user: User, *, commit: bool = True) ->
     if user.role in {'owner', 'admin'}:
         return {'*'}
 
+    primary_role = str(user.role or '').strip().lower()
+    if primary_role in OPERATIONAL_ROLE_DEFAULTS:
+        # These primary roles use the owner's explicit workspace settings, not
+        # older cumulative sales-role grants. Explicit user denies still apply.
+        keys = operational_role_permission_keys(db, primary_role)
+        overrides = db.query(UserPermissionOverride).options(
+            selectinload(UserPermissionOverride.permission)
+        ).filter(UserPermissionOverride.user_id == user.id, UserPermissionOverride.is_allowed.is_(False)).all()
+        return keys - {entry.permission.key for entry in overrides if entry.permission}
+
     role_links = db.query(UserRole).options(
         selectinload(UserRole.role).selectinload(Role.permissions).selectinload(RolePermission.permission)
     ).filter(UserRole.user_id == user.id).all()
     for link in role_links:
         if not link.role or not link.role.is_active:
+            continue
+        if link.role.code in OPERATIONAL_ROLE_DEFAULTS:
+            keys.update(operational_role_permission_keys(db, link.role.code))
             continue
         for role_permission in link.role.permissions or []:
             if role_permission.allowed and role_permission.permission and role_permission.permission.is_active:

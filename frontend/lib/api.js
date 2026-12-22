@@ -170,6 +170,7 @@ export const deleteCatalogItem = (id) => request(`/catalog/items/${id}`, { metho
 export const syncCatalogFromInventory = () => request('/catalog/sync-from-inventory', { method: 'POST' });
 export const fetchRecipeDishes = (params = {}) => request(`/recipes/dishes${qs(params)}`);
 export const fetchRecipeDocuments = (params = {}) => request(`/recipes/${qs(params)}`);
+export const fetchTicketRecipe = (lineId, signal) => request(`/recipes/ticket/${encodeURIComponent(lineId)}`, { signal });
 export const fetchRecipePdf = (menuItemId) => blobRequest(`/recipes/${encodeURIComponent(menuItemId)}/pdf`);
 export const uploadRecipePdf = ({ menuItemId, file, title = '', notes = '' }) => request(`/recipes/${encodeURIComponent(menuItemId)}/pdf${qs({ filename: file?.name || 'recipe.pdf', title, notes })}`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: file });
 export const deleteRecipePdf = (menuItemId) => request(`/recipes/${encodeURIComponent(menuItemId)}`, { method: 'DELETE' });
@@ -236,6 +237,9 @@ export const unblockOutboxEvent = (eventId) => request(`/sync/unblock/${eventId}
 export const archiveOutboxEvent = (eventId, reason = 'Manual archive') => request(`/sync/archive/${eventId}`, { method: 'POST', body: JSON.stringify({ reason }) });
 export const resolveOutboxEvent = (eventId, resolution = 'Manually resolved') => request(`/sync/resolve/${eventId}`, { method: 'POST', body: JSON.stringify({ resolution }) });
 
+export const fetchOperationalRoleAccess = () => request('/system-settings/role-access');
+export const saveOperationalRoleAccess = (role, payload) =>
+  request(`/system-settings/role-access/${encodeURIComponent(role)}`, { method: 'PUT', body: JSON.stringify(payload) });
 export const getSystemSettings = () => request('/system-settings');
 export const updateSystemSettings = (payload) => request('/system-settings', { method: 'PUT', body: JSON.stringify(payload) });
 export const fetchReceiptProfile = () => request('/system-settings/receipt-profile');

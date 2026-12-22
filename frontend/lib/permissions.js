@@ -12,14 +12,21 @@ export const ROLE_PERMISSION_FALLBACKS = {
     'dashboard.view', 'pos.use', 'orders.manage', 'catalog.view', 'registers.view', 
     'sessions.manage', 'cash.manage', 'room_charges.view', 'room_charges.manage', 'recipes.view',
   ],
-  kitchen: ['dashboard.view', 'kitchen.view', 'catalog.view', 'recipes.view'],
+  kitchen: ['kitchen.view', 'recipes.view'],
+  cafe: [
+    'dashboard.view', 'pos.use', 'orders.manage', 'catalog.view', 'registers.view',
+    'sessions.manage', 'cash.manage', 'room_charges.view', 'room_charges.manage',
+    'recipes.view', 'kitchen.view',
+  ],
 };
+ROLE_PERMISSION_FALLBACKS.barista = [...ROLE_PERMISSION_FALLBACKS.cafe];
 
 export function effectivePermissions(user) {
   const explicit = Array.isArray(user?.permissions) ? user.permissions.filter(Boolean) : [];
-  if (explicit.length) return new Set(explicit);
-  const role = String(user?.role || '').toLowerCase();
-  return new Set(ROLE_PERMISSION_FALLBACKS[role] || []);
+  const role = String(user?.role || '').trim().toLowerCase();
+  const fallback = ROLE_PERMISSION_FALLBACKS[role] || [];
+  if (!Array.isArray(user?.permissions)) return new Set(fallback);
+  return new Set(explicit);
 }
 
 export function canAccess(user, key) {
