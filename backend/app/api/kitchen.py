@@ -1,3 +1,4 @@
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -31,14 +32,16 @@ def _normalize_station(station: str | None) -> str:
     return (station or '').strip().lower()
 
 
-def _validate_ticket_user(ticket_payload: dict) -> User:
+def _validate_ticket_user(ticket_payload: dict, *, check_permissions: bool = True) -> User:
     with SessionLocal() as db:
         user = db.get(User, int(ticket_payload.get('user_id') or 0))
-        if not user or not user.is_active:
+        if (not user or not user.is_active or user.must_change_password
+                or int(user.session_version or 1) != int(ticket_payload.get('session_version') or 0)):
             raise HTTPException(status_code=401, detail='Stream ticket user is inactive or unavailable.')
-        permissions = get_user_permission_keys(db, user)
-        if 'kitchen.view' not in permissions and '*' not in permissions:
-            raise HTTPException(status_code=403, detail='Missing permissions: kitchen.view')
+        if check_permissions:
+            permissions = get_user_permission_keys(db, user)
+            if 'kitchen.view' not in permissions and '*' not in permissions:
+                raise HTTPException(status_code=403, detail='Missing permissions: kitchen.view')
         db.expunge(user)
         return user
 
@@ -55,6 +58,7 @@ def create_stream_ticket(payload: StreamTicketRequest, user=Depends(require_perm
             user_id=user.id,
             station=_normalize_station(payload.station),
             device_id=payload.device_id,
+            session_version=int(user.session_version or 1),
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
@@ -83,6 +87,11 @@ async def stream(request: Request, ticket: str = Query(min_length=20, max_length
                 disconnect_check=request.is_disconnected,
                 max_lifetime_seconds=max(60, int(settings.kds_stream_max_lifetime_seconds)),
             ):
+                # An already-open stream must not survive a password reset.
+                try:
+                    await run_in_threadpool(_validate_ticket_user, ticket_payload, check_permissions=False)
+                except HTTPException:
+                    break
                 yield frame
         finally:
             await release_stream_slot(user.id)

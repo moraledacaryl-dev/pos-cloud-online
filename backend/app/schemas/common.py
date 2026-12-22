@@ -11,9 +11,14 @@ class LoginPayload(BaseModel):
     password: str
 
 
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
+
+
 class UserCreate(BaseModel):
     username: str
-    password: str
+    password: str = Field(min_length=12, max_length=256)
     full_name: str | None = None
     role: str = 'manager'
     role_ids: list[int] = Field(default_factory=list)
@@ -25,7 +30,7 @@ class UserUpdate(BaseModel):
     role: str | None = None
     role_ids: list[int] | None = None
     is_active: bool | None = None
-    password: str | None = None
+    password: str | None = Field(default=None, min_length=12, max_length=256)
 
 
 class OutletCreate(BaseModel):

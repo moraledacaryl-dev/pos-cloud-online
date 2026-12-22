@@ -109,7 +109,7 @@ def _write_grant_columns(db: Session, row_id: int, *, payload_digest: str | None
 
 
 def user_can_manage_approvals(db: Session, user: User | None, *, commit: bool = True) -> bool:
-    if not user or not user.is_active:
+    if not user or not user.is_active or user.must_change_password:
         return False
     try:
         permissions = set(get_user_permission_keys(db, user, commit=commit))

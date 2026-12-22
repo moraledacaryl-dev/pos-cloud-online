@@ -59,6 +59,16 @@ def get_current_user(request: Request, db: Session = Depends(get_db), bearer_tok
     forced_after = _parse_iso(getattr(user, 'force_logout_after_text', None))
     if forced_after is not None and issued_at <= int(forced_after.timestamp()):
         raise credentials_exception
+    # A temporary credential can only discover its restricted session and
+    # submit the change. Every permission dependency inherits this server gate.
+    if user.must_change_password and (request.method, request.url.path) not in {
+        ('GET', f'{settings.api_prefix}/auth/me'),
+        ('POST', f'{settings.api_prefix}/auth/change-password'),
+    }:
+        raise HTTPException(status_code=428, detail={
+            'code': 'password_change_required',
+            'message': 'Change your temporary password before opening POS.',
+        })
     return user
 
 

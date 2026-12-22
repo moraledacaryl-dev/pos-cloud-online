@@ -50,13 +50,14 @@ def get_stream_ticket_store_status() -> dict:
         return {'backend': 'redis', 'required': True, 'connected': False}
 
 
-def issue_stream_ticket(*, user_id: int, station: str | None, device_id: str | None = None) -> dict:
+def issue_stream_ticket(*, user_id: int, station: str | None, device_id: str | None = None, session_version: int = 1) -> dict:
     ticket = secrets.token_urlsafe(32)
     digest = _ticket_hash(ticket)
     now = int(time.time())
     ttl = max(10, min(int(settings.kds_stream_ticket_ttl_seconds), 120))
     payload = {
         'user_id': int(user_id),
+        'session_version': int(session_version),
         'station': (station or '').strip().lower(),
         'device_id': (device_id or '').strip()[:128],
         'issued_at': now,

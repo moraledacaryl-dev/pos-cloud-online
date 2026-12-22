@@ -280,6 +280,7 @@ def test_role_boundaries_and_setup_delivery_refused(training):
     assert client.post("/api/sync/run", json={}).status_code == 403
     assert client.post("/api/seed", json={}).status_code == 403
     assert client.post("/api/auth/login", json={}).status_code == 403
+    assert client.post("/api/auth/change-password", json={}).status_code == 403
     assert client.put("/api/system-settings", json={}).status_code == 403
     assert client.get("/api/users").status_code in {403, 404}
     assert client.get("/api/registers/accounting-accounts").status_code == 403

@@ -8,7 +8,7 @@ from app.core.rate_limit import enforce_rate_limit
 from app.core.settings import settings
 from app.db.database import get_db
 from app.models.entities import Role, User
-from app.schemas.common import LoginPayload, RefreshTokenPayload, UserCreate, UserUpdate
+from app.schemas.common import LoginPayload, PasswordChange, RefreshTokenPayload, UserCreate, UserUpdate
 from app.services.audit_service import write_audit_log
 from app.services.auth_service import (
     authenticate_user,
@@ -19,6 +19,7 @@ from app.services.auth_service import (
     revoke_all_sessions,
     revoke_refresh_token,
     rotate_refresh_token,
+    verify_password,
 )
 from app.services.browser_auth import browser_refresh_token, clear_browser_auth_cookies, set_browser_auth_cookies
 from app.services.permission_service import (
@@ -74,10 +75,11 @@ def _user_payload(db: Session, user: User):
         'full_name': user.full_name,
         'role': user.role,
         'is_active': user.is_active,
+        'must_change_password': bool(user.must_change_password),
         'session_version': int(user.session_version or 1),
         'force_logout_after_text': user.force_logout_after_text,
-        'roles': perms.get('roles', {}).get('roles', []),
-        'permissions': perms.get('permissions', []),
+        'roles': [] if user.must_change_password else perms.get('roles', {}).get('roles', []),
+        'permissions': [] if user.must_change_password else perms.get('permissions', []),
     }
 
 
@@ -97,7 +99,7 @@ def _target_is_superuser(db: Session, user: User) -> bool:
     return is_privileged_role_name(user.role) or role_codes_include_owner([row.get('code') for row in roles.get('roles', [])])
 
 
-def _security_audit(db: Session, *, action: str, actor: User, target: User, details: dict):
+def _security_audit(db: Session, *, action: str, actor: User, target: User, details: dict, commit: bool = True):
     write_audit_log(
         db,
         action=action,
@@ -106,6 +108,7 @@ def _security_audit(db: Session, *, action: str, actor: User, target: User, deta
         actor_user_id=actor.id,
         actor_username=actor.username,
         details={'target_username': target.username, **details},
+        commit=commit,
     )
 
 
@@ -204,6 +207,37 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _user_payload(db, user)
 
 
+@router.post('/change-password')
+def change_password(payload: PasswordChange, request: Request, response: Response,
+                    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    enforce_rate_limit(f'auth:change-password:{current_user.id}', limit=6, window_seconds=60)
+    generation = int(current_user.session_version or 1)
+    target = db.query(User).filter(User.id == current_user.id).populate_existing().with_for_update().first()
+    if not target or not target.is_active or int(target.session_version or 1) != generation:
+        raise HTTPException(status_code=401, detail='Your session changed. Sign in again.')
+    if not verify_password(payload.current_password, target.hashed_password):
+        raise HTTPException(status_code=400, detail='Current password is incorrect.')
+    new_password = payload.new_password
+    classes = sum((any(c.islower() for c in new_password), any(c.isupper() for c in new_password),
+                   any(c.isdigit() for c in new_password), any(not c.isalnum() and not c.isspace() for c in new_password)))
+    if classes < 3:
+        raise HTTPException(status_code=422, detail='Use at least three of: lowercase, uppercase, digits and symbols.')
+    if new_password.casefold() == target.username.casefold() or verify_password(new_password, target.hashed_password):
+        raise HTTPException(status_code=422, detail='Choose a different password, not your temporary password or username.')
+    target.hashed_password = hash_password(new_password)
+    target.must_change_password = False
+    revoke_all_sessions(db, target, reason='password_changed', credential_change=True, commit=False)
+    _security_audit(db, action='security.password_changed_self', actor=target, target=target, details={}, commit=False)
+    access_token = create_access_token(target.username, session_version=int(target.session_version or 1))
+    refresh_token = create_refresh_token(db, target, user_agent=request.headers.get('user-agent'), ip_address=_client_ip(request), commit=False)
+    db.commit()
+    user_payload = _user_payload(db, target)
+    if _browser_session_enabled():
+        set_browser_auth_cookies(response, access_token, refresh_token)
+        return {'ok': True, 'user': user_payload}
+    return {'access_token': access_token, 'refresh_token': refresh_token, 'token_type': 'bearer', 'user': user_payload}
+
+
 @router.get('/users')
 def list_users(db: Session = Depends(get_db), user: User = Depends(require_permissions('users.manage'))):
     rows = db.query(User).order_by(User.username.asc()).all()
@@ -216,6 +250,7 @@ def list_users(db: Session = Depends(get_db), user: User = Depends(require_permi
             'full_name': row.full_name,
             'role': row.role,
             'is_active': bool(row.is_active),
+            'must_change_password': bool(row.must_change_password),
             'session_version': int(row.session_version or 1),
             'force_logout_after_text': row.force_logout_after_text,
             'role_ids': roles.get('role_ids', []),
@@ -238,7 +273,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user: User =
         authorization_fields_present=True,
         sensitive_fields_present=True,
     )
-    obj = User(username=payload.username, full_name=payload.full_name, hashed_password=hash_password(payload.password), role=payload.role, is_active=payload.is_active, session_version=1)
+    obj = User(username=payload.username, full_name=payload.full_name, hashed_password=hash_password(payload.password), role=payload.role, is_active=payload.is_active, session_version=1, must_change_password=True)
     db.add(obj)
     db.commit()
     db.refresh(obj)
@@ -258,6 +293,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user: User =
         'full_name': obj.full_name,
         'role': obj.role,
         'is_active': bool(obj.is_active),
+        'must_change_password': bool(obj.must_change_password),
         'session_version': int(obj.session_version or 1),
         'force_logout_after_text': obj.force_logout_after_text,
         'role_ids': roles.get('role_ids', []),
@@ -267,7 +303,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user: User =
 
 @router.put('/users/{user_id}')
 def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db), user: User = Depends(require_permissions('users.manage'))):
-    obj = db.get(User, user_id)
+    obj = db.query(User).filter(User.id == user_id).with_for_update().first()
     if not obj:
         raise HTTPException(status_code=404, detail='User not found')
     data = payload.model_dump(exclude_unset=True)
@@ -285,23 +321,24 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         sensitive_fields_present=bool({'password', 'is_active', 'role', 'role_ids'} & changed_fields),
     )
     should_revoke_sessions = False
-    if data.get('password'):
+    credential_change = bool(data.get('password'))
+    if credential_change:
         obj.hashed_password = hash_password(data.pop('password'))
+        obj.must_change_password = True
         should_revoke_sessions = True
     if 'is_active' in data and not data.get('is_active'):
         should_revoke_sessions = True
     for key, value in data.items():
-        if key == 'role_ids':
+        if key in {'role_ids', 'password'}:
             continue
         setattr(obj, key, value)
     db.add(obj)
+    if should_revoke_sessions:
+        revoke_all_sessions(db, obj, reason='user_update_security_change', credential_change=credential_change, commit=False)
     db.commit()
     db.refresh(obj)
     if payload.role_ids is not None:
         assign_user_roles(db, obj.id, payload.role_ids)
-    if should_revoke_sessions:
-        revoke_all_sessions(db, obj, reason='user_update_security_change')
-        db.refresh(obj)
     _security_audit(
         db,
         action='security.user_updated',
@@ -316,6 +353,7 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         'full_name': obj.full_name,
         'role': obj.role,
         'is_active': bool(obj.is_active),
+        'must_change_password': bool(obj.must_change_password),
         'session_version': int(obj.session_version or 1),
         'force_logout_after_text': obj.force_logout_after_text,
         'role_ids': roles.get('role_ids', []),

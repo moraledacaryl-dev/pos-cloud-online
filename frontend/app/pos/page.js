@@ -153,6 +153,7 @@ export default function PosPage() {
   const [lastReceipt, setLastReceipt] = useState(null);
   const [browserOnline, setBrowserOnline] = useState(true);
   const [offlineDrafts, setOfflineDrafts] = useState([]);
+  const [authRecoveryRequired, setAuthRecoveryRequired] = useState(false);
   const [terminalHealth, setTerminalHealth] = useState(null);
   const [terminalHealthError, setTerminalHealthError] = useState('');
   const [closedSessionPacket, setClosedSessionPacket] = useState(null);
@@ -246,6 +247,11 @@ export default function PosPage() {
     }
   }
 
+  useEffect(() => {
+    const lock = () => setAuthRecoveryRequired(true);
+    window.addEventListener('pos:auth-recovery-required', lock);
+    return () => window.removeEventListener('pos:auth-recovery-required', lock);
+  }, []);
   useEffect(() => { loadAll().catch(console.error); }, []);
   useEffect(() => {
     fetchReceiptProfile().then((profile) => setReceiptProfile(profile || {})).catch(() => setReceiptProfile({}));
@@ -849,6 +855,7 @@ export default function PosPage() {
     const created = await createOrder(payload); setCurrentOrderId(created.id); setCurrentOrderNo(created.order_no); return created;
   }
   async function handleSaveDraft(status) {
+    if (authRecoveryRequired) return;
     setError(''); setNotice('');
     if (!sessionId) return setError('Open or select a register session first.');
     if (!cart.length) return setError('Add at least one item to the cart.');
@@ -860,7 +867,7 @@ export default function PosPage() {
     try { const order = await saveOrUpdateOrder(); if (status === 'held') { await holdOrder(order.id); setNotice(`Order ${order.order_no} held.`); } else setNotice(`Draft order ${order.order_no} saved.`); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true }); } catch (e) { if (likelyConnectionError(e)) { saveCurrentOfflineDraft(`connection-failed-${status}`); return; } setError(e.message || 'Failed to save order.'); }
   }
   async function handlePay() {
-    if (paymentInFlight.current || paymentConfirmationUnknown.current) return;
+    if (authRecoveryRequired || paymentInFlight.current || paymentConfirmationUnknown.current) return;
     setError(''); setNotice('');
     if (!sessionId) return setError('Open or select a register session first.');
     if (!cart.length) return setError('Add at least one item to the cart.');
@@ -885,6 +892,14 @@ export default function PosPage() {
       const receipt = { ...settled, receipt_profile: receiptProfile };
       setReceiptPreview(receipt); saveLastReceipt(receipt, { ownerId: user?.id, registerId: currentSession?.register_id }); setLastReceipt(receipt); setPaymentOpen(false); setNotice(settled.status === 'folio_pending' ? `Order ${order.order_no} finalized to pending folio.` : `Order ${order.order_no} paid.`); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true });
     } catch (e) {
+      if ([401, 428].includes(e?.status)) {
+        // The order may exist even when checkout was rejected; preserve the
+        // cart and require an Orders check rather than attempting payment.
+        paymentConfirmationUnknown.current = true;
+        setPaymentNeedsCheck(true);
+        setAuthRecoveryRequired(true);
+        return;
+      }
       if (likelyConnectionError(e) || e?.status === 408 || Number(e?.status) >= 500) {
         paymentConfirmationUnknown.current = true;
         setPaymentNeedsCheck(true);
@@ -1260,6 +1275,21 @@ export default function PosPage() {
         )}
       </div>
     );
+  }
+
+  if (authRecoveryRequired) {
+    function saveAndSignIn() {
+      const reason = paymentConfirmationUnknown.current || currentOrderId ? 'payment-connection-failed' : 'session-ended';
+      if (cart.length && !saveCurrentOfflineDraft(reason)) return;
+      window.location.replace('/login?next=%2Fpos');
+    }
+    return <section className="section auth-status-card">
+      <h1>Sign in again to continue</h1>
+      <p className="muted">Your POS session ended. No payment or order can be posted until you sign in again.</p>
+      {cart.length > 0 && <p>Your current cart will be saved locally so you can review it after signing in. Check Orders before taking or repeating payment.</p>}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <button className="primary" type="button" disabled={paymentSubmitting} onClick={saveAndSignIn}>{paymentSubmitting ? 'Checking payment…' : cart.length ? 'Save local draft & sign in' : 'Sign in'}</button>
+    </section>;
   }
 
   return (

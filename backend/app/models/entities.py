@@ -22,6 +22,7 @@ class User(Base, TimestampMixin):
     hashed_password: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(50), default='manager', index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'), nullable=False)
     session_version: Mapped[int] = mapped_column(Integer, default=1)
     force_logout_after_text: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     user_roles: Mapped[list['UserRole']] = relationship(back_populates='user', cascade='all, delete-orphan')
