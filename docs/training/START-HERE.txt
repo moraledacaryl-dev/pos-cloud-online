@@ -13,6 +13,7 @@ Ask your trainer to review your course before you begin live duty.
 
 Use the fictional guests and orders in the tasks.
 Keep real guest details, live passwords and real payments out of this app.
+In live POS, change the temporary password the owner gives you on first or reset sign-in.
 
 If your computer blocks the app, ask your trainer for help.
 Trainer instructions are in TRAINER.md.

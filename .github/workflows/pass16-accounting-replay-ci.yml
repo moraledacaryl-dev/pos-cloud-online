@@ -56,7 +56,7 @@ jobs:
         working-directory: backend
         run: |
           alembic upgrade head
-          alembic current | grep 0013_generic_selling_rules
+          alembic current | grep 0014_staff_password_change
           alembic check
       - name: Start loopback-only synthetic Accounting intake
         working-directory: backend

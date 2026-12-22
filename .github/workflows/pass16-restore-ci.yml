@@ -37,7 +37,7 @@ jobs:
       RATE_LIMIT_ENABLED: 'false'
       RATE_LIMIT_BACKEND: memory
       ACCOUNTING_API_TOKEN: synthetic-placeholder-only
-      EXPECTED_HEAD: 0013_generic_selling_rules
+      EXPECTED_HEAD: 0014_staff_password_change
       TARGET_DATABASE_URL: postgresql://pos:pos@127.0.0.1:5432/pos_pass16_restore_ci
 
     steps:
@@ -119,6 +119,7 @@ jobs:
           grep -q '^PASS16_MIGRATION_SOURCE_FINANCIAL_BASELINE=PASS$' /tmp/pass16-migration-cycle.txt
           grep -q '^PASS16_MIGRATION_FINANCIAL_ROUNDTRIP=PASS$' /tmp/pass16-migration-cycle.txt
           grep -q '^PASS16_POPULATED_PRICING_DOWNGRADE_REFUSED=PASS$' /tmp/pass16-migration-cycle.txt
+          grep -q '^PASS16_PENDING_PASSWORD_DOWNGRADE_REFUSED=PASS$' /tmp/pass16-migration-cycle.txt
           grep -Eq '^MIGRATION_CYCLE_ELAPSED_SECONDS=[0-9]+$' /tmp/pass16-migration-cycle.txt
           grep -q '^PASS16_SYNTHETIC_MIGRATION_REHEARSAL=PASS$' /tmp/pass16-migration-cycle.txt
           PASS16_SYNTHETIC_RESTORE=1 python backend/scripts/pass16_synthetic_financial_restore.py verify | tee -a /tmp/pass16-rehearsal.txt

@@ -81,8 +81,8 @@ jobs:
         working-directory: backend
         run: |
           alembic upgrade head
-          alembic current | grep -F 0013_generic_selling_rules
-          alembic heads | grep -F 0013_generic_selling_rules
+          alembic current | grep -F 0014_staff_password_change
+          alembic heads | grep -F 0014_staff_password_change
           alembic check
       - name: Build production-mode frontend for isolated staging
         working-directory: frontend
