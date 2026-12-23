@@ -2,7 +2,11 @@
 from app.models.entities import CatalogItem, ManagerApproval, Outlet, PosOrder, Register
 from app.schemas.common import RegisterSessionOpen
 from app.services.pos_service import open_register_session
-from tests.test_staff_password_change import OWNER, bearer, login, synthetic  # noqa: F401
+from tests.test_staff_password_change import OWNER, bearer, login
+from tests.test_staff_password_change import synthetic as _synthetic_fixture
+
+# Expose the shared pytest fixture without shadowing an imported name.
+synthetic = _synthetic_fixture
 
 
 def seed_order_context(synthetic):
