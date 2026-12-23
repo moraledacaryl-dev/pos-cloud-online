@@ -1,10 +1,12 @@
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-import pytest
+
 from app.db.database import Base
-from app.models.entities import Outlet, Register, RegisterSession, CatalogItem, PosOrderLine
-from app.schemas.common import OrderCreate, OrderUpdate, KitchenLineStatusPayload
-from app.services.pos_service import create_order, update_order, update_kitchen_line_status, list_kitchen_lines
+from app.models.entities import CatalogItem, Outlet, PosOrderLine, Register, RegisterSession
+from app.schemas.common import KitchenLineStatusPayload, OrderCreate, OrderUpdate
+from app.services.pos_service import create_order, list_kitchen_lines, update_kitchen_line_status, update_order
+
 
 @pytest.fixture
 def sample():
@@ -62,9 +64,9 @@ def test_unstarted_line_remains_editable(sample):
     assert updated['lines'][0]['kitchen_status']=='queued'
 
 def test_served_order_can_checkout_once_without_resetting_kitchen(sample):
+    from app.models.entities import PosOrderPayment
     from app.schemas.common import OrderPayPayload
     from app.services.pos_service import pay_order
-    from app.models.entities import PosOrderPayment
     db,p=sample
     created=create_order(db,OrderCreate(**p)); line=created['lines'][0]['id']
     update_kitchen_line_status(db,line,KitchenLineStatusPayload(kitchen_status='served'))
@@ -82,8 +84,9 @@ def test_served_order_can_checkout_once_without_resetting_kitchen(sample):
 
 def test_identical_create_request_replays_and_changed_request_conflicts(sample):
     import uuid
-    from app.services.pos_service import OrderCreateReplayConflict
+
     from app.models.entities import PosOrder
+    from app.services.pos_service import OrderCreateReplayConflict
     db,p=sample
     p['client_request_id']=str(uuid.uuid4())
     first=create_order(db,OrderCreate(**p))
@@ -100,9 +103,10 @@ def test_identical_create_request_replays_and_changed_request_conflicts(sample):
 
 def test_lost_response_replay_after_settlement_and_closed_shift(sample):
     import uuid
+
+    from app.models.entities import PosOrderPayment
     from app.schemas.common import OrderPayPayload
     from app.services.pos_service import pay_order
-    from app.models.entities import PosOrderPayment
     db,p=sample
     p['client_request_id']=str(uuid.uuid4())
     first=create_order(db,OrderCreate(**p))
@@ -137,8 +141,9 @@ def test_station_filter_does_not_include_other_stations(sample):
 
 def test_cross_register_session_reuse_conflicts_and_blank_key_invalid(sample):
     import uuid
-    from app.services.pos_service import OrderCreateReplayConflict
+
     from app.models.entities import PosOrder
+    from app.services.pos_service import OrderCreateReplayConflict
     db,p=sample
     p['client_request_id']=str(uuid.uuid4())
     first=create_order(db,OrderCreate(**p))
@@ -151,16 +156,18 @@ def test_cross_register_session_reuse_conflicts_and_blank_key_invalid(sample):
         create_order(db,OrderCreate(**{**p,'register_session_id':shift.id}))
     with pytest.raises(ValueError,match='Invalid order creation'):
         create_order(db,OrderCreate(**{**p,'client_request_id':''}))
-    assert db.query(PosOrder).count()==1
+    assert db.query(PosOrder).one().id == first['id']
 
 
 def test_discount_creation_replay_is_actor_bound_and_does_not_reuse_grant(sample):
     import uuid
+
     from fastapi import HTTPException
+
     from app.api.orders import add_order
-    from app.models.entities import User, ManagerApproval, PosOrder
-    from app.services.approval_service import request_approval, approve_grant
+    from app.models.entities import PosOrder, User
     from app.services.approval_guard import protected_payload
+    from app.services.approval_service import approve_grant, request_approval
     from app.services.auth_service import hash_password
     db,p=sample
     manager=User(username='testmanager',full_name='Test manager',hashed_password=hash_password('test_password'),role='manager',is_active=True)

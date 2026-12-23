@@ -23,14 +23,14 @@ from app.services.operations_integration import enqueue_operations_event
 from app.services.order_state_policy import assert_order_action, policy_snapshot
 from app.services.payment_control_policy import validate_payment_control
 from app.services.pos_service import (
-    create_order,
     OrderCreateReplayConflict,
-    find_order_creation_replay,
-    lock_order_creation_session,
+    create_order,
     create_refund,
+    find_order_creation_replay,
     get_order,
     list_orders,
     list_refunds,
+    lock_order_creation_session,
     merge_order_table,
     pay_order,
     publish_order_kds_refresh,

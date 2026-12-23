@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchKitchenTickets, updateKitchenLineStatus } from '../../lib/api';
 import { createKitchenStreamTicket, kitchenStreamUrl } from '../../lib/kdsStream';
 import { badgeClass, kitchenStatusLabel, sourceLabel, statusBadgeClass, useGroupedKitchenTickets } from '../../lib/kitchen';
@@ -83,7 +83,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const requestedSelection = useRef(null);
   const requestSequence = useRef(0);
   const selectionKey = JSON.stringify([station, view]);
-  requestedSelection.current = selectionKey;
+  useLayoutEffect(() => { requestedSelection.current = selectionKey; }, [selectionKey]);
   const [ticketSelection, setTicketSelection] = useState(null);
 
   const currentView = VIEWS.find((item) => item.key === view) || VIEWS[0];
