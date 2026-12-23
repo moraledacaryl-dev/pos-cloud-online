@@ -71,6 +71,9 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const [connectionState, setConnectionState] = useState('connecting');
   const [newTicketCount, setNewTicketCount] = useState(0);
   const [partialLine, setPartialLine] = useState(null);
+  const [pendingLines, setPendingLines] = useState(new Set());
+  const pendingLineRef = useRef(new Set());
+  const [lineErrors, setLineErrors] = useState({});
   const [recipeLine, setRecipeLine] = useState(null);
   const recipeOpener = useRef(null);
   const { can, user, loaded } = useCurrentUser();
@@ -228,14 +231,24 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const allDay = useMemo(() => allDayRows(visibleTickets), [visibleTickets]);
 
   async function pushStatus(lineId, payload, successMessage) {
-    setError('');
+    // Guard the same line immediately, even before React renders the disabled controls.
+    if (pendingLineRef.current.has(lineId)) return { ok: false, message: 'This item is already saving. Wait for the result.' };
+    pendingLineRef.current.add(lineId);
+    setPendingLines(new Set(pendingLineRef.current));
+    setLineErrors(previous => ({ ...previous, [lineId]: '' }));
     setNotice('');
     try {
       await updateKitchenLineStatus(lineId, payload);
       setNotice(successMessage);
       await loadTickets();
+      return { ok: true };
     } catch (e) {
-      setError(e.message || 'Failed to update line status.');
+      const message = `${e.message || 'Could not confirm this item update.'} Check the current item status, then retry if needed.`;
+      setLineErrors(previous => ({ ...previous, [lineId]: message }));
+      return { ok: false, message };
+    } finally {
+      pendingLineRef.current.delete(lineId);
+      setPendingLines(new Set(pendingLineRef.current));
     }
   }
 
@@ -245,28 +258,30 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     if (!readyQuantity || readyQuantity <= 0 || readyQuantity >= quantity) {
       throw new Error(`Enter a quantity between 1 and ${Math.max(quantity - 1, 1)}.`);
     }
-    await pushStatus(row.line_id, { kitchen_status: 'in_progress', item_readiness: 'partial', ready_quantity: readyQuantity }, `${row.item_name_snapshot} partially ready.`);
+    const result = await pushStatus(row.line_id, { kitchen_status: 'in_progress', item_readiness: 'partial', ready_quantity: readyQuantity }, `${row.item_name_snapshot} partially ready.`);
+    if (!result.ok) throw new Error(result.message);
   }
 
   function lineButtons(row) {
     const buttons = [];
+    const pending = pendingLines.has(row.line_id);
     if (row.kitchen_status === 'held') {
-      buttons.push(<button key="fire" type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'queued' }, `${row.item_name_snapshot} fired.`)}>Fire</button>);
+      buttons.push(<button key="fire" disabled={pending} type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'queued' }, `${row.item_name_snapshot} fired.`)}>Fire</button>);
       return buttons;
     }
     if (['queued', 'acknowledged'].includes(row.kitchen_status)) {
-      buttons.push(<button key="start" type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'in_progress' }, `${row.item_name_snapshot} started.`)}>Start</button>);
-      buttons.push(<button key="hold" type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'held' }, `${row.item_name_snapshot} held.`)}>Hold</button>);
+      buttons.push(<button key="start" disabled={pending} type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'in_progress' }, `${row.item_name_snapshot} started.`)}>Start</button>);
+      buttons.push(<button key="hold" disabled={pending} type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'held' }, `${row.item_name_snapshot} held.`)}>Hold</button>);
     }
     if (row.kitchen_status === 'in_progress' && Number(row.quantity || 0) > 1) {
-      buttons.push(<button key="partial" type="button" className="secondary" onClick={() => setPartialLine(row)}>Partial</button>);
+      buttons.push(<button key="partial" disabled={pending} type="button" className="secondary" onClick={() => setPartialLine(row)}>Partial</button>);
     }
     if (['queued', 'acknowledged', 'in_progress'].includes(row.kitchen_status)) {
-      buttons.push(<button key="ready" type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'ready' }, `${row.item_name_snapshot} ready.`)}>Ready</button>);
+      buttons.push(<button key="ready" disabled={pending} type="button" className={row.kitchen_status === 'in_progress' ? 'primary' : 'secondary'} onClick={() => pushStatus(row.line_id, { kitchen_status: 'ready' }, `${row.item_name_snapshot} ready.`)}>Ready</button>);
     }
     if (row.kitchen_status === 'ready') {
-      buttons.push(<button key="serve" type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'served' }, `${row.item_name_snapshot} served.`)}>Served</button>);
-      buttons.push(<button key="recall" type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'in_progress' }, `${row.item_name_snapshot} recalled.`)}>Recall</button>);
+      buttons.push(<button key="serve" disabled={pending} type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'served' }, `${row.item_name_snapshot} served.`)}>Served</button>);
+      buttons.push(<button key="recall" disabled={pending} type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'in_progress' }, `${row.item_name_snapshot} recalled.`)}>Recall</button>);
     }
     return buttons;
   }
@@ -285,7 +300,9 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
           <span className="small muted">{line.prep_station || 'kitchen'}</span>
           {line.ready_quantity ? <span className="small muted">{line.ready_quantity}/{line.quantity} ready</span> : null}
         </div>
-        <div className="kds-actions">{lineButtons(line)}</div>
+        <div className="kds-actions" aria-busy={pendingLines.has(line.line_id)}>{lineButtons(line)}</div>
+        {pendingLines.has(line.line_id) && <p role="status" className="small muted">Saving this item…</p>}
+        {lineErrors[line.line_id] && <p role="alert" className="error-text">{lineErrors[line.line_id]}</p>}
       </div>
     );
   }

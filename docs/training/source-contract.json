@@ -68,7 +68,7 @@
     "backend/app/services/staff_identity_service.py": "34212eaab42318bd97a37319f6b7f0bd1d804e69f1b3666d452e241dfb35fd07",
     "backend/app/services/sync_service.py": "c793c6106de27a5825150f1205aeceb25c6ce88e03bab0ad9d223ef7f98c5a4d",
     "backend/app/workers/sync_worker.py": "aed34c6da557259f236665afb6c3ff3ed3472654fa75a826e13570546994185d",
-    "frontend/app/kitchen/page.js": "f9dc4ad27b1b8456d89162e8a594d7913b2817fd6bd4f12288bcb12318abed0f",
+    "frontend/app/kitchen/page.js": "c532b82588a2ae184a9be1dd83d5e13a5054bd8f16f1132695ce5119e678c231",
     "frontend/app/orders/page.js": "8d3ecb19106dca64f8ae5c8374d253eea03b9c02e00e1478fa5ea97d0413ef4c",
     "frontend/app/room-charges/page.js": "55346e660ae23ff8dba1a1a87af89890e9046e9cf204f77dd912c6e27cdcd08c",
     "frontend/lib/posPayloads.mjs": "c5fc1b94cf7a088880a2b6f6c4de416620125888dbf850ba54b9267afc02ee63",
