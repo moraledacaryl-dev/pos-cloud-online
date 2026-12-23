@@ -57,6 +57,8 @@ def solve(app, client, attempt):
             "/sync": "/sync/outbox",
         }[attempt["route"]]
         ok(client.get("/api" + path))
+        if attempt["lesson"] == "acknowledge":
+            ok(client.get(f"/api/recipes/ticket/{f['line']}"))
     elif kind == "open":
         post(
             "/register-sessions/open",
@@ -425,3 +427,20 @@ def test_ticket_recipe_uses_fictional_training_card(training):
     assert card["recipe_version"] == "Fictional practice card"
     assert card["prep_yield"] == "8 practice portions"
     assert ok(client.get("/api/recipes/ticket/999999")) == {"availability": "unlinked"}
+
+
+def test_cafe_role_uses_cafe_ticket_and_both_terminal_and_ticket_permissions(training):
+    app, client, _ = training
+    enrol(client, 'cafe')
+    attempt = begin(client, 'acknowledge', 'review')
+    f = fixture(app, client)
+    actor = ok(client.get('/api/auth/me'))
+    assert {'pos.use', 'kitchen.view', 'recipes.view'} <= set(actor['permissions'])
+    tickets = ok(client.get('/api/kitchen/tickets?station=cafe'))
+    assert any(ticket['line_id'] == f['line'] and ticket['prep_station'] == 'cafe' for ticket in tickets)
+    answer(client, attempt)
+    checked = ok(client.post('/api/training/check', json={}))
+    assert checked['status'] == 'active' and any('Open the Recipe' in row['message'] for row in checked['result']['checks'] if not row['passed'])
+    assert ok(client.get(f"/api/recipes/ticket/{f['line']}"))['availability'] == 'available'
+    assert ok(client.post('/api/training/check', json={}))['status'] == 'passed'
+    assert {'cash-sale', 'acknowledge', 'partial-ready'} <= {row['id'] for row in LESSONS if 'cafe' in row['roles']}

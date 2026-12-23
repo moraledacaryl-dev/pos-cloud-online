@@ -76,6 +76,7 @@ def allowed_free_change(path, method, role):
     choices = {
         "cashier": counter,
         "kitchen": kitchen,
+        "cafe": counter + kitchen,
         "manager": counter + kitchen + supervisor,
     }.get(role, [])
     return any(method == verb and re.fullmatch(pattern, path) for verb, pattern in choices)

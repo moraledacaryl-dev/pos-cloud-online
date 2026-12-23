@@ -1,8 +1,8 @@
 """Employee copy and source-backed tasks; assessment answers stay on the server."""
 
-VERSION = "2026.12.24.1"
-SOURCE = "e59b649570f969fbfd989caf0559b8722f5b8d9a"
-ROLES = {"cashier": "Cashier", "kitchen": "Kitchen & bar", "manager": "Shift supervisor"}
+VERSION = "2026.12.24.2"
+SOURCE = "eb0cf78042132c064c1adbc2e75f190b15082c7b"
+ROLES = {"cashier": "Cashier", "kitchen": "Kitchen", "cafe": "Café / barista", "manager": "Shift supervisor"}
 MODULES = {
     "A": "Start your shift",
     "B": "Take and manage orders",
@@ -15,9 +15,9 @@ MODULES = {
     "I": "Handle interruptions",
     "J": "Complete a shift",
 }
-ALL = ["cashier", "kitchen", "manager"]
-COUNTER = ["cashier", "manager"]
-KITCHEN = ["kitchen", "manager"]
+ALL = ["cashier", "kitchen", "cafe", "manager"]
+COUNTER = ["cashier", "cafe", "manager"]
+KITCHEN = ["kitchen", "cafe", "manager"]
 SUPERVISOR = ["manager"]
 LESSONS = []
 
@@ -435,7 +435,7 @@ lesson(
         "Check the ticket still shows remaining work.",
     ],
     "Report the quantity actually ready. Do not mark the whole item ready when only part is complete.",
-    "If the quantity is wrong, correct it before the pass sends the order out.",
+    "If Save is rejected, the partial dialog keeps your quantity. Check the current ticket, correct the issue and retry; do not mark Ready to bypass the error.",
     "Only one of several dishes is ready. What should the screen show?",
     "One ready, with the remaining quantity still unfinished.",
     ["The entire line ready.", "The entire order served."],

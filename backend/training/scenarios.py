@@ -74,6 +74,9 @@ def values(seed, mode):
 
 
 def prepare(path, lesson, fixture, role):
+    if role == "cafe":
+        fixture["item"] = "Practice Iced Chocolate"
+        fixture["note"] = "No ice; confirm guest instruction"
     engine = engine_for(path)
     Base.metadata.create_all(engine)
     with Session(engine) as db:
@@ -108,7 +111,7 @@ def prepare(path, lesson, fixture, role):
             sku_code="PRACTICE-SANDWICH",
             category_name="Practice Menu",
             module_slug="restaurant",
-            prep_station="kitchen",
+            prep_station="cafe" if role == "cafe" else "kitchen",
             price=fixture["price"],
             tax_rate="0.12",
             service_charge_rate="0.10",
@@ -123,7 +126,7 @@ def prepare(path, lesson, fixture, role):
                 sku_code="PRACTICE-TEA",
                 category_name="Practice Drinks",
                 module_slug="bar",
-                prep_station="bar",
+                prep_station="cafe" if role == "cafe" else "bar",
                 price="75",
                 tax_rate="0",
                 service_charge_rate="0",
@@ -292,6 +295,9 @@ def verify(db, lesson, fixture, events):
             any(e["method"] == "GET" and e["status"] == 200 and e["path"].startswith(prefix) for e in events),
             "Open the assigned practice screen before checking your answer.",
         )
+        if lesson["id"] == "acknowledge":
+            check(any(e["method"] == "GET" and e["status"] == 200 and e["path"] == f"/api/recipes/ticket/{fixture['line']}" for e in events),
+                  "Open the Recipe for your assigned ticket; a ticket list alone is not the recipe check.")
         return actual
     check(bool(writes), "Save the assigned work in the POS screen before checking it.")
     session = (
