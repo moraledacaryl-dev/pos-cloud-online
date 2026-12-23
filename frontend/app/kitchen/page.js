@@ -63,6 +63,7 @@ function allDayRows(tickets) {
 export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const defaults = stationDefaults(initialStation);
   const [station, setStation] = useState(defaults.station);
+  const [selectionInitialized, setSelectionInitialized] = useState(false);
   const [view, setView] = useState(initialView || defaults.view);
   const [tickets, setTickets] = useState([]);
   const [notice, setNotice] = useState('');
@@ -72,25 +73,32 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const [partialLine, setPartialLine] = useState(null);
   const [recipeLine, setRecipeLine] = useState(null);
   const recipeOpener = useRef(null);
-  const { can } = useCurrentUser();
+  const { can, user, loaded } = useCurrentUser();
   const canViewRecipe = can('recipes.view');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [lastRefreshAt, setLastRefreshAt] = useState(null);
   const seenRef = useRef(new Set());
   const audioRef = useRef(null);
   const streamRef = useRef(null);
+  const requestedSelection = useRef(null);
+  const requestSequence = useRef(0);
+  const selectionKey = JSON.stringify([station, view]);
+  requestedSelection.current = selectionKey;
+  const [ticketSelection, setTicketSelection] = useState(null);
 
   const currentView = VIEWS.find((item) => item.key === view) || VIEWS[0];
   const statuses = currentView.statuses;
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !loaded || selectionInitialized) return;
     const params = new URLSearchParams(window.location.search);
     const requestedStation = params.get('station');
     const requestedView = params.get('view');
     if (STATIONS.some((item) => item.key === requestedStation)) setStation(requestedStation || '');
+    else if (!initialStation && ['cafe','barista'].includes(String(user?.role || '').toLowerCase())) setStation('cafe');
     if (VIEWS.some((item) => item.key === requestedView)) setView(requestedView);
-  }, []);
+    setSelectionInitialized(true);
+  }, [loaded, user?.role, selectionInitialized, initialStation]);
 
   useEffect(() => {
     try { setSoundEnabled(window.localStorage.getItem('pos_kds_sound_enabled_v1') === '1'); } catch { /* preference storage is optional */ }
@@ -125,8 +133,12 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   }
 
   async function loadTickets() {
+    if (!selectionInitialized || requestedSelection.current !== selectionKey) return;
+    const requestId = ++requestSequence.current;
+    const current = () => requestedSelection.current === selectionKey && requestSequence.current === requestId;
     try {
       const rows = await fetchKitchenTickets({ station: station || undefined, statuses });
+      if (!current()) return;
       const safeRows = Array.isArray(rows) ? rows : [];
       const incoming = safeRows.filter((row) => !seenRef.current.has(row.line_id));
       safeRows.forEach((row) => seenRef.current.add(row.line_id));
@@ -134,21 +146,24 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
         setNewTicketCount((prev) => prev + incoming.length);
         await playAlert();
       }
+      if (!current()) return;
       setTickets(safeRows);
+      setTicketSelection(selectionKey);
       setLastRefreshAt(new Date());
       setError('');
     } catch (e) {
-      setError(e.message || 'Failed to load kitchen tickets.');
+      if (current()) setError(e.message || 'Failed to load kitchen tickets.');
     }
   }
 
-  useEffect(() => { loadTickets().catch(console.error); }, [station, view, soundEnabled]);
+  useEffect(() => { loadTickets().catch(console.error); }, [station, view, soundEnabled, selectionInitialized]);
   useEffect(() => {
     const timer = window.setInterval(() => loadTickets().catch(() => {}), 10000);
     return () => window.clearInterval(timer);
-  }, [station, view, soundEnabled]);
+  }, [station, view, soundEnabled, selectionInitialized]);
 
   useEffect(() => {
+    if (!selectionInitialized) return;
     let cancelled = false;
     let es = null;
     let reconnectTimer = null;
@@ -162,6 +177,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
         streamRef.current = es;
         es.addEventListener('hello', () => setConnectionState('connected'));
         const refresh = () => {
+          if (cancelled) return;
           setConnectionState('connected');
           loadTickets().catch(() => {});
         };
@@ -188,7 +204,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
       es?.close();
       streamRef.current = null;
     };
-  }, [station, view]);
+  }, [station, view, selectionInitialized]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -205,10 +221,11 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [station, view, soundEnabled, recipeLine]);
+  }, [station, view, soundEnabled, recipeLine, selectionInitialized]);
 
-  const grouped = useGroupedKitchenTickets(tickets);
-  const allDay = useMemo(() => allDayRows(tickets), [tickets]);
+  const visibleTickets = useMemo(() => ticketSelection === selectionKey ? tickets : [], [ticketSelection, selectionKey, tickets]);
+  const grouped = useGroupedKitchenTickets(visibleTickets);
+  const allDay = useMemo(() => allDayRows(visibleTickets), [visibleTickets]);
 
   async function pushStatus(lineId, payload, successMessage) {
     setError('');
@@ -328,8 +345,8 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
         </section>
       ) : view === 'lines' ? (
         <section className="section">
-          <div className="kds-line-list">{tickets.map(renderLine)}</div>
-          {!tickets.length && <p className="muted">No matching lines.</p>}
+          <div className="kds-line-list">{visibleTickets.map(renderLine)}</div>
+          {!visibleTickets.length && <p className="muted">No matching lines.</p>}
         </section>
       ) : (
         <section className="kds-ticket-grid">

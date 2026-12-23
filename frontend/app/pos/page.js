@@ -160,6 +160,9 @@ export default function PosPage() {
   const [paymentPad, setPaymentPad] = useState({ paymentIndex: 0, target: 'amount_received' });
   const [paymentOpen, setPaymentOpen] = useState(false);
   const paymentInFlight = useRef(false);
+  const orderSaveInFlight = useRef(false);
+  const createRequestId = useRef(null);
+  const createDraftId = useRef(null);
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const paymentConfirmationUnknown = useRef(false);
   const [paymentNeedsCheck, setPaymentNeedsCheck] = useState(false);
@@ -682,6 +685,8 @@ export default function PosPage() {
     setPaymentPad({ paymentIndex: nextIndex, target: tenderType === 'room_charge' ? 'amount_applied' : 'amount_received' });
   }
   function clearCart() {
+    createRequestId.current = null;
+    createDraftId.current = null;
     paymentConfirmationUnknown.current = false;
     setPaymentNeedsCheck(false);
     setCart([]); setGuestName(''); setTableLabel(''); setSeatCount(''); setOrderType(currentRegister?.default_order_type || 'dine_in'); setNote(''); setPayments([emptyPayment('', currentRegister?.accounting_financial_account_id || '')]); setCurrentOrderId(null); setCurrentOrderNo(''); setSelectedLineId(null); setDiscountApprovalUserId(null);
@@ -789,6 +794,8 @@ export default function PosPage() {
   function buildOfflineDraftSnapshot(reason = 'manual') {
     return {
       reason,
+      ...(createDraftId.current ? { id: createDraftId.current, client_request_id: createRequestId.current } : {}),
+      current_order_id: currentOrderId || null,
       register_session_id: sessionId || '',
       session_label: currentSession?.session_code || '',
       order_type: orderType,
@@ -825,8 +832,12 @@ export default function PosPage() {
   }
   function restoreOfflineDraft(draft) {
     if (!draft) return;
+    if (draft.client_request_id && (draft.ownership_mismatch || String(draft.register_session_id) !== String(sessionId))) return setError('This pending creation belongs to another operator or shift. Verify Orders with the supervisor before retrying.');
     if (draft.ownership_mismatch && !window.confirm('This draft was saved by another operator or register. Restore it only after confirming ownership and handover.')) return;
-    const uncertainPayment = draft.reason === 'payment-connection-failed';
+    const uncertainPayment = draft.reason === 'payment-connection-failed' || draft.reason === 'payment-submitting';
+    if (!draft.client_request_id && (draft.current_order_no || draft.current_order_id || /^connection-failed-/.test(draft.reason || ''))) return setError('This older draft may already exist on the server. Open Orders and verify before making a new ticket.');
+    createRequestId.current = draft.client_request_id || null;
+    createDraftId.current = draft.client_request_id ? draft.id : null;
     paymentConfirmationUnknown.current = uncertainPayment;
     setPaymentNeedsCheck(uncertainPayment);
     setCart(Array.isArray(draft.cart) ? draft.cart : []);
@@ -852,10 +863,23 @@ export default function PosPage() {
   async function saveOrUpdateOrder() {
     const payload = buildOrderPayload();
     if (currentOrderId) return updateOrder(currentOrderId, payload);
-    const created = await createOrder(payload); setCurrentOrderId(created.id); setCurrentOrderNo(created.order_no); return created;
+    if (!createRequestId.current) {
+      if (!globalThis.crypto?.randomUUID) throw new Error('Secure request identity is unavailable on this device. Verify POS connection before submitting.');
+      createRequestId.current = globalThis.crypto.randomUUID();
+      createDraftId.current = 'order-create-' + createRequestId.current;
+    }
+    // Persist before issuing any network request; failure must stop creation.
+    saveOfflineDraft(buildOfflineDraftSnapshot('order-creation-pending'), {ownerId:user?.id, ownerLabel:user?.display_name || user?.username || '', registerId:currentSession?.register_id || null});
+    const created = await createOrder({...payload, client_request_id:createRequestId.current});
+    setCurrentOrderId(created.id); setCurrentOrderNo(created.order_no); return created;
+  }
+  function finishCreationRecovery() {
+    if (createDraftId.current) {
+      try { removeOfflineDraft(createDraftId.current); refreshOfflineDrafts(); } catch { /* retained retry identity remains safe */ }
+    }
   }
   async function handleSaveDraft(status) {
-    if (authRecoveryRequired) return;
+    if (authRecoveryRequired || paymentInFlight.current || orderSaveInFlight.current || paymentConfirmationUnknown.current) return;
     setError(''); setNotice('');
     if (!sessionId) return setError('Open or select a register session first.');
     if (!cart.length) return setError('Add at least one item to the cart.');
@@ -864,10 +888,11 @@ export default function PosPage() {
       saveCurrentOfflineDraft(`offline-${status}`);
       return;
     }
-    try { const order = await saveOrUpdateOrder(); if (status === 'held') { await holdOrder(order.id); setNotice(`Order ${order.order_no} held.`); } else setNotice(`Draft order ${order.order_no} saved.`); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true }); } catch (e) { if (likelyConnectionError(e)) { saveCurrentOfflineDraft(`connection-failed-${status}`); return; } setError(e.message || 'Failed to save order.'); }
+    orderSaveInFlight.current = true;
+    try { const order = await saveOrUpdateOrder(); if (!['draft','held','open','sent','served','unpaid'].includes(order.status)) { setError('This request already exists as order ' + order.order_no + ' (' + order.status + '). Check Orders; do not submit a new ticket.'); return; } if (status === 'held') { if (order.status !== 'held') await holdOrder(order.id); setNotice(`Order ${order.order_no} held.`); } else setNotice(`Draft order ${order.order_no} saved.`); finishCreationRecovery(); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true }); } catch (e) { if (likelyConnectionError(e)) { saveCurrentOfflineDraft(`connection-failed-${status}`); return; } setError(e.message || 'Failed to save order.'); } finally { orderSaveInFlight.current = false; }
   }
   async function handlePay() {
-    if (authRecoveryRequired || paymentInFlight.current || paymentConfirmationUnknown.current) return;
+    if (authRecoveryRequired || paymentInFlight.current || paymentConfirmationUnknown.current || orderSaveInFlight.current) return;
     setError(''); setNotice('');
     if (!sessionId) return setError('Open or select a register session first.');
     if (!cart.length) return setError('Add at least one item to the cart.');
@@ -886,11 +911,19 @@ export default function PosPage() {
     setPaymentSubmitting(true);
     try {
       const order = await saveOrUpdateOrder();
+      if (order.creation_replayed || !['draft','held','open','sent','served','unpaid'].includes(order.status)) {
+        paymentConfirmationUnknown.current = true;
+        setPaymentNeedsCheck(true);
+        return setError('This request already exists as order ' + order.order_no + ' (' + order.status + '). Verify Orders before taking payment.');
+      }
+      if (createDraftId.current) {
+        saveOfflineDraft({...buildOfflineDraftSnapshot('payment-submitting'), current_order_id:order.id, current_order_no:order.order_no}, {ownerId:user?.id, ownerLabel:user?.display_name || user?.username || '', registerId:currentSession?.register_id || null});
+      }
       const settled = await payOrder(order.id, buildPaymentWritePayload({
         payments, note, orderType, currentSession,
       }));
       const receipt = { ...settled, receipt_profile: receiptProfile };
-      setReceiptPreview(receipt); saveLastReceipt(receipt, { ownerId: user?.id, registerId: currentSession?.register_id }); setLastReceipt(receipt); setPaymentOpen(false); setNotice(settled.status === 'folio_pending' ? `Order ${order.order_no} finalized to pending folio.` : `Order ${order.order_no} paid.`); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true });
+      setReceiptPreview(receipt); saveLastReceipt(receipt, { ownerId: user?.id, registerId: currentSession?.register_id }); setLastReceipt(receipt); setPaymentOpen(false); setNotice(settled.status === 'folio_pending' ? `Order ${order.order_no} finalized to pending folio.` : `Order ${order.order_no} paid.`); finishCreationRecovery(); clearCart(); setTerminalScreen('spaces'); await loadAll({ silent: true });
     } catch (e) {
       if ([401, 428].includes(e?.status)) {
         // The order may exist even when checkout was rejected; preserve the

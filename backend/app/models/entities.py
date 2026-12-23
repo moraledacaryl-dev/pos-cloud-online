@@ -217,6 +217,7 @@ class PosOrder(Base, TimestampMixin):
     __tablename__ = 'pos_orders'
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_uuid: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    creation_payload_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     order_no: Mapped[str] = mapped_column(String(120), unique=True, index=True)
     register_session_id: Mapped[int] = mapped_column(ForeignKey('register_sessions.id'), index=True)
     register_id: Mapped[int] = mapped_column(ForeignKey('registers.id'), index=True)
