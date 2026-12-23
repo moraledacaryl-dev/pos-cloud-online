@@ -13,7 +13,7 @@ class MediaCatalogue:
         self.directory = root / "approved-media"
         self.lessons = lessons
 
-    def entries(self):
+    def entries(self, role):
         path = self.directory / "manifest.json"
         if self.directory.is_symlink() or path.is_symlink() or not path.is_file():
             return {}
@@ -22,8 +22,16 @@ class MediaCatalogue:
             if not isinstance(entries, dict):
                 return {}
             result = {}
-            for lesson_id, entry in entries.items():
-                if lesson_id not in self.lessons or not isinstance(entry, dict) or entry.get("approved") is not True:
+            checked = {}
+            # A per-duty entry overrides a shared entry, including a pending or
+            # invalid approval. This prevents an unpublished cafe-specific clip
+            # from falling back to a kitchen/shared clip accidentally.
+            for lesson_id, lesson in self.lessons.items():
+                if role not in lesson["roles"]:
+                    continue
+                variant = f"{role}:{lesson_id}"
+                entry = entries[variant] if variant in entries else entries.get(lesson_id)
+                if not isinstance(entry, dict) or entry.get("approved") is not True:
                     continue
                 name, revision = entry.get("file"), entry.get("sha256")
                 if not isinstance(name, str) or not FILE.fullmatch(name) or not isinstance(revision, str) or not HASH.fullmatch(revision):
@@ -33,9 +41,11 @@ class MediaCatalogue:
                     continue
                 # This is deliberately an explicit local review manifest. Check bytes,
                 # not merely file names, so replacing an approved clip invalidates it.
-                with media.open("rb") as stream:
-                    if hashlib.file_digest(stream, "sha256").hexdigest() != revision:
-                        continue
+                if media not in checked:
+                    with media.open("rb") as stream:
+                        checked[media] = hashlib.file_digest(stream, "sha256").hexdigest()
+                if checked[media] != revision:
+                    continue
                 result[lesson_id] = {"revision": revision, "path": media}
             return result
         except (OSError, ValueError, TypeError):

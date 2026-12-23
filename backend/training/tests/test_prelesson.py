@@ -64,3 +64,32 @@ def test_unapproved_or_replaced_files_are_never_served(training):
     manifest = root/"approved-media"/"manifest.json"
     manifest.write_text(json.dumps({"open-shift":{"approved":True,"file":"../progress.sqlite","sha256":"0"*64}}))
     assert client.get("/api/training/video/open-shift").status_code == 404
+
+
+def test_role_specific_media_isolated_and_unapproved_override_fails_closed(training):
+    _, client, root = training
+    folder = root / "approved-media"
+    folder.mkdir(exist_ok=True)
+    def clip(name, content, approved=True):
+        (folder / name).write_bytes(content)
+        return {"approved": approved, "file": name, "sha256": hashlib.sha256(content).hexdigest()}
+    kitchen = clip("kitchen.mp4", b"kitchen-only")
+    cafe = clip("cafe.mp4", b"cafe-only")
+    shared = clip("shared.mp4", b"shared")
+    manifest = folder / "manifest.json"
+    entries = {"kitchen:acknowledge": kitchen, "cafe:acknowledge": cafe, "prepare": shared,
+               "cafe:prepare": {**cafe, "approved": False}, "cashier:acknowledge": cafe}
+    manifest.write_text(json.dumps(entries))
+    enrol(client, "kitchen", name="Kitchen sample")
+    assert client.get("/api/training/video/acknowledge").content == b"kitchen-only"
+    assert client.get("/api/training/video/prepare").content == b"shared"
+    enrol(client, "cafe", name="Cafe sample")
+    assert client.get("/api/training/video/acknowledge").content == b"cafe-only"
+    assert client.get("/api/training/video/prepare").status_code == 404
+    ack = ok(client.post("/api/training/prelesson/acknowledge/acknowledge", json={"revision": cafe["sha256"]}))
+    assert len(ack["questions"]) == 2
+    assert client.post("/api/training/prelesson/acknowledge/acknowledge", json={"revision": kitchen["sha256"]}).status_code == 409
+    enrol(client, "manager", name="Manager sample")
+    assert client.get("/api/training/video/acknowledge").status_code == 404
+    enrol(client, "cashier", name="Cashier sample")
+    assert client.get("/api/training/video/acknowledge").status_code == 403

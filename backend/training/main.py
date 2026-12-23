@@ -251,7 +251,7 @@ def create_app(root: Path, guard_network=True):
         lesson = BY_ID.get(lesson_id)
         if not lesson or learner["role"] not in lesson["roles"]:
             raise HTTPException(403, "Choose a lesson assigned to your duty.")
-        entry = media.entries().get(lesson_id)
+        entry = media.entries(learner["role"]).get(lesson_id)
         if not entry:
             raise HTTPException(404, "This lesson video has not been published.")
         return learner, for_role(lesson, learner["role"]), entry
@@ -293,7 +293,7 @@ def create_app(root: Path, guard_network=True):
     @app.get("/api/training/videos")
     def videos(request: Request):
         learner = identity(request)
-        available = media.entries()
+        available = media.entries(learner["role"])
         return {"videos": [
             {"lesson": row["id"], "title": row["title"], "module": row["module"],
              "published": row["id"] in available,
@@ -472,7 +472,7 @@ def create_app(root: Path, guard_network=True):
             raise HTTPException(422, "Choose a practice stage.")
         history = store.history(learner["id"])
         passed = {h["mode"] for h in history if h["lesson"] == lesson["id"] and h["version"] == VERSION and h["status"] == "passed"}
-        entry = media.entries().get(lesson["id"])
+        entry = media.entries(learner["role"]).get(lesson["id"])
         revision = None
         if entry:
             if payload.mode not in {"independent", "review"}:
