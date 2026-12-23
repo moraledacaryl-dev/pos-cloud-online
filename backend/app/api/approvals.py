@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_any_permissions
 from app.core.rate_limit import enforce_rate_limit
 from app.db.database import get_db
+from app.services.approval_guard import discount_order_authorization_payload
 from app.services.approval_service import (
     approve_manager_approval,
     authorize_approval_with_credentials,
@@ -41,6 +42,9 @@ def _approval_auth_limits(http_request: Request, manager_username: str) -> None:
 def authorize_approval(request: ApprovalAuthorizeRequest, http_request: Request, db: Session = Depends(get_db), user=Depends(require_any_permissions('pos.use', 'orders.manage', 'cash.manage', 'sessions.manage', 'room_charges.manage'))):
     _approval_auth_limits(http_request, request.manager_username)
     try:
+        protected = request.protected_payload
+        if request.approval_type.strip().lower() == 'discount' and request.entity_type.strip() == 'order':
+            protected = discount_order_authorization_payload(db, protected, request.entity_id)
         return authorize_approval_with_credentials(
             db,
             requester=user,
@@ -50,7 +54,7 @@ def authorize_approval(request: ApprovalAuthorizeRequest, http_request: Request,
             entity_type=request.entity_type,
             entity_id=request.entity_id,
             requested_reason=request.requested_reason,
-            protected_payload=request.protected_payload,
+            protected_payload=protected,
         )
     except ValueError as e:
         db.rollback()

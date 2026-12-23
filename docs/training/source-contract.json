@@ -3,7 +3,7 @@
   "protected_files": {
     "backend/app/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "backend/app/api/__init__.py": "1812c9f21af10da4481b98c7c75641bcf578a768eb547cc6dbdf5beede716922",
-    "backend/app/api/approvals.py": "18f82bcfe9be55e899075b75b26928242b6dd3998b6b1388737daf0d5e9b78d8",
+    "backend/app/api/approvals.py": "9c2b7ac6663ce5582cd301d9ac736596d29ab670ed0f9ca04a50e095e597c738",
     "backend/app/api/audit.py": "3b69da28b063490c5633152d92c0716f62cbf8de845bbd2666ff1ec68bc121d6",
     "backend/app/api/auth.py": "c68ca80064b20bcf6410241e0b0f9cbb544cf01017a64d40308020ccfd6c2153",
     "backend/app/api/cash.py": "8e57a708113393a0eb37ec3584f32ea0eeb46f512b5d25bcc597b3ac01b97206",
@@ -40,7 +40,7 @@
     "backend/app/schemas/permissions.py": "70b3818eca3e5ebdecc5ca264da653bfdabb550024354b1c662b57df47ba784a",
     "backend/app/schemas/staff_identity.py": "863254b0a6d07c3724ed1ca525210649c475b7a78d5a8f244599f2011b3b9256",
     "backend/app/services/accounting_review_defaults.py": "45aecdf72831290861794ed25a210949dd9857cddabd7ff3ef363d32a6455e92",
-    "backend/app/services/approval_guard.py": "0451a44fe65d6d1ae9ca71b07aa89e6bbe22f70fa0d72fd9084a50a1e440c108",
+    "backend/app/services/approval_guard.py": "461e37f09c5fd3ca8a60f7c20424a752f3858f9e718627a42d64efd4dee2fee3",
     "backend/app/services/approval_service.py": "d6b4223f6c2870862650ec4cbba6d6b982181cd9060ae93c8ae936c6ed707173",
     "backend/app/services/audit_service.py": "153124bad47ab20eb63dcfbf6f1a60c94ccda570d36f4f1bbb6c11a9e9287f55",
     "backend/app/services/auth_service.py": "59c171552806cd9fb9e9929537dd99c71cb8e555befa3734e2cb641bcf95eef3",
@@ -69,7 +69,7 @@
     "backend/app/services/sync_service.py": "c793c6106de27a5825150f1205aeceb25c6ce88e03bab0ad9d223ef7f98c5a4d",
     "backend/app/workers/sync_worker.py": "aed34c6da557259f236665afb6c3ff3ed3472654fa75a826e13570546994185d",
     "frontend/app/kitchen/page.js": "c532b82588a2ae184a9be1dd83d5e13a5054bd8f16f1132695ce5119e678c231",
-    "frontend/app/orders/page.js": "8d3ecb19106dca64f8ae5c8374d253eea03b9c02e00e1478fa5ea97d0413ef4c",
+    "frontend/app/orders/page.js": "b3406153387fba2d9277614db10f7c59e5c755f4d292afb2ac96c2e2c3ad472b",
     "frontend/app/room-charges/page.js": "55346e660ae23ff8dba1a1a87af89890e9046e9cf204f77dd912c6e27cdcd08c",
     "frontend/lib/posPayloads.mjs": "c5fc1b94cf7a088880a2b6f6c4de416620125888dbf850ba54b9267afc02ee63",
     "frontend/lib/posWorkspace.mjs": "f2d623d2a4130376c610c1e9a6800a6fae2936999073d617f3d745bf18ab69c8",
@@ -77,7 +77,8 @@
     "frontend/components/TicketRecipeDrawer.js": "004c2e571bd341a7604ca3f29a079d6d897d9759a7c43da5777b0502f24bc46a",
     "frontend/components/OperationalRoleAccess.js": "06efd023b066b49ec05c87ab7597f73e2b9d5a650111e54d423295bd36925834",
     "frontend/app/settings/page.js": "fed1498a304662767c4a3ceb32fd805aa6fc36b45fae19f9b47b4c7ef7be823a",
-    "frontend/lib/api.js": "66529ff1290fda11126eb1949754c1c0d2791f65a28bb9ff3baed1157d544ac5",
-    "frontend/lib/permissions.js": "fa2cdbca86b70ad84fe868d3538629eb700281ce27bf8e8527c97d07519353eb"
+    "frontend/lib/api.js": "f1b9417fec44b234c833e0bb1f1c60892f4206d265fcef6f96479abe13b63fe5",
+    "frontend/lib/permissions.js": "fa2cdbca86b70ad84fe868d3538629eb700281ce27bf8e8527c97d07519353eb",
+    "frontend/lib/orderReview.mjs": "c407e185d87d194a67ec9e07464ce6a641ab92c2a06507e4406bfb9d758354b6"
   }
 }

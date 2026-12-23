@@ -4,7 +4,8 @@ from contextlib import contextmanager
 
 from sqlalchemy.orm import Session
 
-from app.models.entities import User
+from app.models.entities import PosOrder, User
+from app.schemas.common import OrderCreate, OrderLineCreate, OrderUpdate
 from app.services.approval_service import (
     approve_grant,
     consume_approval_grant,
@@ -17,7 +18,10 @@ from app.services.approval_service import (
 
 def protected_payload(payload) -> dict:
     if hasattr(payload, 'model_dump'):
-        data = payload.model_dump(exclude_none=True, exclude_unset=True)
+        # An explicit null in an order update can clear a real field, while
+        # omission keeps it. Preserve that distinction in discount grants.
+        order_payload = isinstance(payload, (OrderCreate, OrderUpdate))
+        data = payload.model_dump(exclude_none=not order_payload, exclude_unset=True)
     elif isinstance(payload, dict):
         data = dict(payload)
     else:
@@ -25,6 +29,37 @@ def protected_payload(payload) -> dict:
     data.pop('approved_by_user_id', None)
     data.pop('approval_grant_uuid', None)
     return data
+
+
+def discount_order_authorization_payload(db: Session, raw, entity_id: str | int | None) -> dict:
+    """Bind the same validated order action at authorization and consumption.
+
+    The browser sends JSON numbers and explicit nulls, while the order route
+    parses validated Decimal/optional fields. The grant must hash precisely
+    that typed action, never an unvalidated wire representation.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError('Discount approval requires the exact order payload.')
+    source = dict(raw)
+    schema = OrderCreate if entity_id is None else OrderUpdate
+    if entity_id is not None and 'register_session_id' in source:
+        # Older cached POS clients include the create-only register field.
+        # It cannot update an order: only the actual saved session is valid.
+        session_id = source.pop('register_session_id')
+        order = db.get(PosOrder, int(entity_id))
+        if not order or type(session_id) is not int or session_id != order.register_session_id:
+            raise ValueError('Discount approval register session does not match the saved order.')
+    if {'approved_by_user_id', 'approval_grant_uuid'} & source.keys():
+        raise ValueError('Discount approval payload cannot include an approver or another grant.')
+    if source.keys() - schema.model_fields.keys():
+        raise ValueError('Discount approval contains unrecognized order fields.')
+    lines = source.get('lines')
+    if isinstance(lines, list) and any(
+        isinstance(line, dict) and line.keys() - OrderLineCreate.model_fields.keys()
+        for line in lines
+    ):
+        raise ValueError('Discount approval contains unrecognized order line fields.')
+    return protected_payload(schema.model_validate(source))
 
 
 def reject_legacy_client_approver(payload) -> None:

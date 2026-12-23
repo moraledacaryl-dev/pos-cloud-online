@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRefund, fetchOrders, fetchReceiptProfile, fetchRegisterSessions, voidOrder } from '../../lib/api';
 import { printReceipt, printRefundReceipt } from '../../lib/receipt';
 import ManagerOverrideModal from '../../components/ManagerOverrideModal';
+import { reviewNet, reviewRefundableBalance } from '../../lib/orderReview.mjs';
 
 function money(value) {
   return `₱${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -229,7 +230,7 @@ export default function OrdersPage() {
                   <td><div>{row.guest_name || 'Walk-in'}</div><div className="small muted">{row.table_label || row.order_type || '-'}</div></td>
                   <td>{money(row.total_amount)}</td>
                   <td>{money(row.refunded_total)}</td>
-                  <td><strong>{money(Math.max(Number(row.total_amount || 0) - Number(row.refunded_total || 0), 0))}</strong></td>
+                  <td><strong>{money(reviewNet(row))}</strong></td>
                   <td>{row.primary_tender || '-'}</td>
                 </tr>
               ))}
@@ -253,7 +254,7 @@ export default function OrdersPage() {
                 <div className="card"><div className="muted">Settlement</div><strong>{selectedOrder.settlement_state || '-'}</strong></div>
                 <div className="card"><div className="muted">Total</div><strong>{money(selectedOrder.total_amount)}</strong></div>
                 <div className="card"><div className="muted">Refunded</div><strong>{money(selectedOrder.refunded_total)}</strong></div>
-                <div className="card"><div className="muted">Remaining</div><strong>{money(selectedOrder.refundable_balance)}</strong></div>
+                <div className="card"><div className="muted">Net after refunds</div><strong>{money(reviewRefundableBalance(selectedOrder))}</strong></div>
               </div>
 
               <div className="card">
