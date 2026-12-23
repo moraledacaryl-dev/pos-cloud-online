@@ -64,3 +64,33 @@ test('owner can edit Barista workspace access from Settings without changing ano
   await expect(page.getByRole('group', { name: 'Café', exact: true }).getByRole('checkbox', { name: /POS terminal/ })).toBeChecked();
   expect(writes).toEqual([{ tickets: true, terminal: false, recipes: true }]);
 });
+
+test('café station never accepts stale All results after switching', async ({page}) => {
+  const requested = [];
+  await page.route('**/api/**', async route => {
+    const {pathname, searchParams}=new URL(route.request().url());
+    if(pathname==='/api/kitchen/tickets'){
+      const station=searchParams.get('station');
+      requested.push(station);
+      if(!station) await new Promise(resolve=>setTimeout(resolve,800));
+      return route.fulfill({json:[{line_id:station==='cafe'?7:8, order_id:9,order_no:'SYNTHETIC-9',
+          item_name_snapshot:station==='cafe'?'Iced Coffee':'Kitchen Pasta',prep_station:station==='cafe'?'cafe':'kitchen',
+          kitchen_status:'queued',quantity:1}]});
+    }
+    if(pathname==='/api/kitchen/stream') return route.fulfill({contentType:'text/event-stream',body:'event: hello\ndata: {}\n\n'});
+    return route.fulfill({json: {
+      '/api/auth/me':{id:2,username:'cafe',role:'cafe',permissions:ROLE_PERMISSION_FALLBACKS.cafe},
+      '/api/kitchen/stream-ticket':{ticket:'local-station-ticket'},
+      '/api/sync/status':{database:{ok:true},accounting_api:{ok:true}},
+    }[pathname]??[]});
+  });
+  await page.goto('/kitchen');
+  await expect(page.getByText('Iced Coffee')).toBeVisible();
+  expect(requested.every(station=>station==='cafe')).toBeTruthy();
+  await page.getByRole('button',{name:'All',exact:true}).click();
+  await expect.poll(()=>requested.includes(null)).toBeTruthy();
+  await page.getByRole('button',{name:'Cafe',exact:true}).click();
+  await expect(page.getByText('Iced Coffee')).toBeVisible();
+  await page.waitForTimeout(1100);
+  await expect(page.getByText('Kitchen Pasta')).toHaveCount(0);
+});

@@ -18,7 +18,8 @@ import psycopg
 BACKEND = Path(__file__).resolve().parents[1]
 PREVIOUS = "0012_catalog_pricing_rules"
 PRICING = "0013_generic_selling_rules"
-CURRENT = "0014_staff_password_change"
+PASSWORD = "0014_staff_password_change"
+CURRENT = "0015_order_create_idempotency"
 TABLES = (
     "users", "outlets", "registers", "register_sessions", "catalog_items",
     "pos_orders", "pos_order_lines", "pos_order_payments",
@@ -58,7 +59,7 @@ def db_state(url: str) -> tuple[str, set[str], dict[str, tuple[int, str]]]:
         columns = {
             item[0] for item in conn.execute(
                 "SELECT column_name FROM information_schema.columns "
-                "WHERE table_schema = 'public' AND table_name IN ('catalog_items', 'users')"
+                "WHERE table_schema = 'public' AND table_name IN ('catalog_items', 'users', 'pos_orders')"
             )
         }
         digests = {}
@@ -68,7 +69,8 @@ def db_state(url: str) -> tuple[str, set[str], dict[str, tuple[int, str]]]:
             # hashing every original account and all financial records.
             expr = ("to_jsonb(t) - 'pricing_tags_json' - 'conditional_prices_json'"
                     if table == "catalog_items" else
-                    "to_jsonb(t) - 'must_change_password'" if table == "users" else "to_jsonb(t)")
+                    "to_jsonb(t) - 'must_change_password'" if table == "users" else
+                    "to_jsonb(t) - 'creation_payload_digest'" if table == "pos_orders" else "to_jsonb(t)")
             rows = [
                 row[0] for row in conn.execute(
                     f"SELECT {expr} FROM {table} t ORDER BY id"
@@ -100,7 +102,8 @@ def verify(url: str, revision: str, baseline: dict[str, tuple[int, str]]) -> Non
     assert actual == revision, (actual, revision)
     for field in ("pricing_tags_json", "conditional_prices_json"):
         assert (field in columns) == (revision != PREVIOUS), (field, revision)
-    assert ("must_change_password" in columns) == (revision == CURRENT)
+    assert ("must_change_password" in columns) == (revision in {PASSWORD, CURRENT})
+    assert ("creation_payload_digest" in columns) == (revision == CURRENT)
     if revision == CURRENT:
         with psycopg.connect(url) as conn:
             assert conn.execute("SELECT count(*) FROM users WHERE must_change_password").fetchone()[0] == 0
@@ -186,6 +189,21 @@ def main() -> None:
     verify(url, CURRENT, baseline)
     migrate(url, "check")
     print("PASS16_PENDING_PASSWORD_DOWNGRADE_REFUSED=PASS", flush=True)
+    migrate(url, "downgrade", PASSWORD)
+    verify(url, PASSWORD, baseline)
+    migrate(url, "upgrade", CURRENT)
+    verify(url, CURRENT, baseline)
+    with psycopg.connect(url) as conn:
+        assert conn.execute("UPDATE pos_orders SET creation_payload_digest = %s WHERE order_no = 'PASS16-SALE-1'", ("a"*64,)).rowcount == 1
+    migrate(url, "downgrade", PASSWORD, expect_failure=True,
+            refusal="Cannot remove active order creation retry identities")
+    assert db_state(url)[0] == CURRENT
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT creation_payload_digest FROM pos_orders WHERE order_no = 'PASS16-SALE-1'").fetchone()[0] == "a"*64
+        conn.execute("UPDATE pos_orders SET creation_payload_digest = NULL WHERE order_no = 'PASS16-SALE-1'")
+    verify(url, CURRENT, baseline)
+    print("PASS16_ORDER_CREATION_IDENTITY_DOWNGRADE_REFUSED=PASS", flush=True)
+
     print(f"MIGRATION_CYCLE_ELAPSED_SECONDS={int(time.monotonic() - started)}")
     print("PASS16_SYNTHETIC_MIGRATION_REHEARSAL=PASS")
 

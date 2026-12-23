@@ -23,11 +23,14 @@ from app.services.operations_integration import enqueue_operations_event
 from app.services.order_state_policy import assert_order_action, policy_snapshot
 from app.services.payment_control_policy import validate_payment_control
 from app.services.pos_service import (
+    OrderCreateReplayConflict,
     create_order,
     create_refund,
+    find_order_creation_replay,
     get_order,
     list_orders,
     list_refunds,
+    lock_order_creation_session,
     merge_order_table,
     pay_order,
     publish_order_kds_refresh,
@@ -76,6 +79,11 @@ def order_detail(order_id: int, db: Session = Depends(get_db), user=Depends(requ
 def add_order(payload: OrderCreate, db: Session = Depends(get_db), current_user=Depends(require_permissions('orders.manage'))):
     try:
         reject_legacy_client_approver(payload)
+        if payload.client_request_id is not None:
+            lock_order_creation_session(db,payload)
+            replay = find_order_creation_replay(db,payload,getattr(current_user,'id',None))
+            if replay is not None:
+                return replay
         if _has_discount(payload):
             with consume_protected_approval(
                 db,
@@ -88,6 +96,9 @@ def add_order(payload: OrderCreate, db: Session = Depends(get_db), current_user=
             ):
                 return create_order(db, payload, user_id=getattr(current_user, 'id', None))
         return create_order(db, payload, user_id=getattr(current_user, 'id', None))
+    except OrderCreateReplayConflict as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(e))

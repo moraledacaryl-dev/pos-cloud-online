@@ -182,6 +182,7 @@ class OrderPaymentCreate(BaseModel):
 
 class OrderCreate(BaseModel):
     register_session_id: int
+    client_request_id: str | None = None
     approved_by_user_id: int | None = None
     approval_grant_uuid: str | None = None
     order_type: str = 'dine_in'

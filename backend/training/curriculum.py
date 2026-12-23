@@ -1,6 +1,6 @@
 """Employee copy and source-backed tasks; assessment answers stay on the server."""
 
-VERSION = "2026.11.29.1"
+VERSION = "2026.12.24.1"
 SOURCE = "e59b649570f969fbfd989caf0559b8722f5b8d9a"
 ROLES = {"cashier": "Cashier", "kitchen": "Kitchen & bar", "manager": "Shift supervisor"}
 MODULES = {
@@ -151,8 +151,8 @@ lesson(
         "Enter Special Request {note}; save the updated draft.",
         "Reopen it and check the saved quantity and note.",
     ],
-    "Edit the existing unpaid order so the kitchen and bill refer to the same order.",
-    "If the order is already paid, use the approved correction process instead of changing the sale.",
+    "Edit the existing unpaid order before the kitchen acts. After acknowledgement or preparation, keep that line intact and ask your supervisor to review any change.",
+    "If kitchen staff have started a line or the order is paid, do not silently change or remove it. Ask your supervisor for the approved correction workflow.",
     "The guest asks for a change after payment. What should you do?",
     "Ask the supervisor to use the correct refund or correction process.",
     ["Change the paid item’s price.", "Delete the old order and make another."],

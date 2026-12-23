@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchKitchenTickets, updateKitchenLineStatus } from '../../lib/api';
 import { createKitchenStreamTicket, kitchenStreamUrl } from '../../lib/kdsStream';
 import { badgeClass, kitchenStatusLabel, sourceLabel, statusBadgeClass, useGroupedKitchenTickets } from '../../lib/kitchen';
@@ -63,6 +63,7 @@ function allDayRows(tickets) {
 export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const defaults = stationDefaults(initialStation);
   const [station, setStation] = useState(defaults.station);
+  const [selectionInitialized, setSelectionInitialized] = useState(false);
   const [view, setView] = useState(initialView || defaults.view);
   const [tickets, setTickets] = useState([]);
   const [notice, setNotice] = useState('');
@@ -70,27 +71,37 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const [connectionState, setConnectionState] = useState('connecting');
   const [newTicketCount, setNewTicketCount] = useState(0);
   const [partialLine, setPartialLine] = useState(null);
+  const [pendingLines, setPendingLines] = useState(new Set());
+  const pendingLineRef = useRef(new Set());
+  const [lineErrors, setLineErrors] = useState({});
   const [recipeLine, setRecipeLine] = useState(null);
   const recipeOpener = useRef(null);
-  const { can } = useCurrentUser();
+  const { can, user, loaded } = useCurrentUser();
   const canViewRecipe = can('recipes.view');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [lastRefreshAt, setLastRefreshAt] = useState(null);
   const seenRef = useRef(new Set());
   const audioRef = useRef(null);
   const streamRef = useRef(null);
+  const requestedSelection = useRef(null);
+  const requestSequence = useRef(0);
+  const selectionKey = JSON.stringify([station, view]);
+  useLayoutEffect(() => { requestedSelection.current = selectionKey; }, [selectionKey]);
+  const [ticketSelection, setTicketSelection] = useState(null);
 
   const currentView = VIEWS.find((item) => item.key === view) || VIEWS[0];
   const statuses = currentView.statuses;
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !loaded || selectionInitialized) return;
     const params = new URLSearchParams(window.location.search);
     const requestedStation = params.get('station');
     const requestedView = params.get('view');
     if (STATIONS.some((item) => item.key === requestedStation)) setStation(requestedStation || '');
+    else if (!initialStation && ['cafe','barista'].includes(String(user?.role || '').toLowerCase())) setStation('cafe');
     if (VIEWS.some((item) => item.key === requestedView)) setView(requestedView);
-  }, []);
+    setSelectionInitialized(true);
+  }, [loaded, user?.role, selectionInitialized, initialStation]);
 
   useEffect(() => {
     try { setSoundEnabled(window.localStorage.getItem('pos_kds_sound_enabled_v1') === '1'); } catch { /* preference storage is optional */ }
@@ -125,8 +136,12 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   }
 
   async function loadTickets() {
+    if (!selectionInitialized || requestedSelection.current !== selectionKey) return;
+    const requestId = ++requestSequence.current;
+    const current = () => requestedSelection.current === selectionKey && requestSequence.current === requestId;
     try {
       const rows = await fetchKitchenTickets({ station: station || undefined, statuses });
+      if (!current()) return;
       const safeRows = Array.isArray(rows) ? rows : [];
       const incoming = safeRows.filter((row) => !seenRef.current.has(row.line_id));
       safeRows.forEach((row) => seenRef.current.add(row.line_id));
@@ -134,21 +149,24 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
         setNewTicketCount((prev) => prev + incoming.length);
         await playAlert();
       }
+      if (!current()) return;
       setTickets(safeRows);
+      setTicketSelection(selectionKey);
       setLastRefreshAt(new Date());
       setError('');
     } catch (e) {
-      setError(e.message || 'Failed to load kitchen tickets.');
+      if (current()) setError(e.message || 'Failed to load kitchen tickets.');
     }
   }
 
-  useEffect(() => { loadTickets().catch(console.error); }, [station, view, soundEnabled]);
+  useEffect(() => { loadTickets().catch(console.error); }, [station, view, soundEnabled, selectionInitialized]);
   useEffect(() => {
     const timer = window.setInterval(() => loadTickets().catch(() => {}), 10000);
     return () => window.clearInterval(timer);
-  }, [station, view, soundEnabled]);
+  }, [station, view, soundEnabled, selectionInitialized]);
 
   useEffect(() => {
+    if (!selectionInitialized) return;
     let cancelled = false;
     let es = null;
     let reconnectTimer = null;
@@ -162,6 +180,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
         streamRef.current = es;
         es.addEventListener('hello', () => setConnectionState('connected'));
         const refresh = () => {
+          if (cancelled) return;
           setConnectionState('connected');
           loadTickets().catch(() => {});
         };
@@ -188,7 +207,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
       es?.close();
       streamRef.current = null;
     };
-  }, [station, view]);
+  }, [station, view, selectionInitialized]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -205,20 +224,31 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [station, view, soundEnabled, recipeLine]);
+  }, [station, view, soundEnabled, recipeLine, selectionInitialized]);
 
-  const grouped = useGroupedKitchenTickets(tickets);
-  const allDay = useMemo(() => allDayRows(tickets), [tickets]);
+  const visibleTickets = useMemo(() => ticketSelection === selectionKey ? tickets : [], [ticketSelection, selectionKey, tickets]);
+  const grouped = useGroupedKitchenTickets(visibleTickets);
+  const allDay = useMemo(() => allDayRows(visibleTickets), [visibleTickets]);
 
   async function pushStatus(lineId, payload, successMessage) {
-    setError('');
+    // Guard the same line immediately, even before React renders the disabled controls.
+    if (pendingLineRef.current.has(lineId)) return { ok: false, message: 'This item is already saving. Wait for the result.' };
+    pendingLineRef.current.add(lineId);
+    setPendingLines(new Set(pendingLineRef.current));
+    setLineErrors(previous => ({ ...previous, [lineId]: '' }));
     setNotice('');
     try {
       await updateKitchenLineStatus(lineId, payload);
       setNotice(successMessage);
       await loadTickets();
+      return { ok: true };
     } catch (e) {
-      setError(e.message || 'Failed to update line status.');
+      const message = `${e.message || 'Could not confirm this item update.'} Check the current item status, then retry if needed.`;
+      setLineErrors(previous => ({ ...previous, [lineId]: message }));
+      return { ok: false, message };
+    } finally {
+      pendingLineRef.current.delete(lineId);
+      setPendingLines(new Set(pendingLineRef.current));
     }
   }
 
@@ -228,28 +258,30 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     if (!readyQuantity || readyQuantity <= 0 || readyQuantity >= quantity) {
       throw new Error(`Enter a quantity between 1 and ${Math.max(quantity - 1, 1)}.`);
     }
-    await pushStatus(row.line_id, { kitchen_status: 'in_progress', item_readiness: 'partial', ready_quantity: readyQuantity }, `${row.item_name_snapshot} partially ready.`);
+    const result = await pushStatus(row.line_id, { kitchen_status: 'in_progress', item_readiness: 'partial', ready_quantity: readyQuantity }, `${row.item_name_snapshot} partially ready.`);
+    if (!result.ok) throw new Error(result.message);
   }
 
   function lineButtons(row) {
     const buttons = [];
+    const pending = pendingLines.has(row.line_id);
     if (row.kitchen_status === 'held') {
-      buttons.push(<button key="fire" type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'queued' }, `${row.item_name_snapshot} fired.`)}>Fire</button>);
+      buttons.push(<button key="fire" disabled={pending} type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'queued' }, `${row.item_name_snapshot} fired.`)}>Fire</button>);
       return buttons;
     }
     if (['queued', 'acknowledged'].includes(row.kitchen_status)) {
-      buttons.push(<button key="start" type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'in_progress' }, `${row.item_name_snapshot} started.`)}>Start</button>);
-      buttons.push(<button key="hold" type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'held' }, `${row.item_name_snapshot} held.`)}>Hold</button>);
+      buttons.push(<button key="start" disabled={pending} type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'in_progress' }, `${row.item_name_snapshot} started.`)}>Start</button>);
+      buttons.push(<button key="hold" disabled={pending} type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'held' }, `${row.item_name_snapshot} held.`)}>Hold</button>);
     }
     if (row.kitchen_status === 'in_progress' && Number(row.quantity || 0) > 1) {
-      buttons.push(<button key="partial" type="button" className="secondary" onClick={() => setPartialLine(row)}>Partial</button>);
+      buttons.push(<button key="partial" disabled={pending} type="button" className="secondary" onClick={() => setPartialLine(row)}>Partial</button>);
     }
     if (['queued', 'acknowledged', 'in_progress'].includes(row.kitchen_status)) {
-      buttons.push(<button key="ready" type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'ready' }, `${row.item_name_snapshot} ready.`)}>Ready</button>);
+      buttons.push(<button key="ready" disabled={pending} type="button" className={row.kitchen_status === 'in_progress' ? 'primary' : 'secondary'} onClick={() => pushStatus(row.line_id, { kitchen_status: 'ready' }, `${row.item_name_snapshot} ready.`)}>Ready</button>);
     }
     if (row.kitchen_status === 'ready') {
-      buttons.push(<button key="serve" type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'served' }, `${row.item_name_snapshot} served.`)}>Served</button>);
-      buttons.push(<button key="recall" type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'in_progress' }, `${row.item_name_snapshot} recalled.`)}>Recall</button>);
+      buttons.push(<button key="serve" disabled={pending} type="button" className="primary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'served' }, `${row.item_name_snapshot} served.`)}>Served</button>);
+      buttons.push(<button key="recall" disabled={pending} type="button" className="secondary" onClick={() => pushStatus(row.line_id, { kitchen_status: 'in_progress' }, `${row.item_name_snapshot} recalled.`)}>Recall</button>);
     }
     return buttons;
   }
@@ -268,7 +300,9 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
           <span className="small muted">{line.prep_station || 'kitchen'}</span>
           {line.ready_quantity ? <span className="small muted">{line.ready_quantity}/{line.quantity} ready</span> : null}
         </div>
-        <div className="kds-actions">{lineButtons(line)}</div>
+        <div className="kds-actions" aria-busy={pendingLines.has(line.line_id)}>{lineButtons(line)}</div>
+        {pendingLines.has(line.line_id) && <p role="status" className="small muted">Saving this item…</p>}
+        {lineErrors[line.line_id] && <p role="alert" className="error-text">{lineErrors[line.line_id]}</p>}
       </div>
     );
   }
@@ -328,8 +362,8 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
         </section>
       ) : view === 'lines' ? (
         <section className="section">
-          <div className="kds-line-list">{tickets.map(renderLine)}</div>
-          {!tickets.length && <p className="muted">No matching lines.</p>}
+          <div className="kds-line-list">{visibleTickets.map(renderLine)}</div>
+          {!visibleTickets.length && <p className="muted">No matching lines.</p>}
         </section>
       ) : (
         <section className="kds-ticket-grid">

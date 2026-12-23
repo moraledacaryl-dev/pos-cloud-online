@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from enum import Enum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.json_utils import json_dumps
@@ -1367,8 +1370,66 @@ def reopen_register_session(db: Session, session_id: int, payload: RegisterSessi
     return _serialize_session(row)
 
 
+class OrderCreateReplayConflict(ValueError):
+    pass
+
+
+def _creation_identity(payload):
+    if payload.client_request_id is None:
+        return None, None
+    try:
+        key = uuid.UUID(payload.client_request_id)
+    except (ValueError, AttributeError):
+        raise ValueError('Invalid order creation request ID.')
+    if key.version != 4 or str(key) != payload.client_request_id.lower():
+        raise ValueError('Invalid order creation request ID.')
+    data = payload.model_dump(exclude={'client_request_id','approved_by_user_id','approval_grant_uuid'})
+    def canonical(value):
+        if isinstance(value, Decimal):
+            return format(value.normalize(), 'f') if value else '0'
+        if isinstance(value, Enum):
+            return canonical(value.value)
+        if isinstance(value, (datetime, date, time)):
+            return value.isoformat()
+        if isinstance(value, uuid.UUID):
+            return str(value)
+        if isinstance(value, dict):
+            return {k:canonical(v) for k,v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [canonical(v) for v in value]
+        return value
+    digest = hashlib.sha256(json.dumps(canonical(data),sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f'hidden-oasis-pos/order-create/{key}')), digest
+
+
+def find_order_creation_replay(db, payload, user_id):
+    order_uuid, digest = _creation_identity(payload)
+    if order_uuid is None:
+        return None
+    row = db.query(PosOrder).filter(PosOrder.order_uuid == order_uuid).populate_existing().first()
+    if row is None:
+        return None
+    if row.creation_payload_digest != digest or row.cashier_user_id != user_id:
+        raise OrderCreateReplayConflict('This creation request was already used. Check Orders before submitting a new ticket.')
+    result = get_order(db,row.id)
+    result['creation_replayed'] = True
+    return result
+
+
+def lock_order_creation_session(db,payload):
+    # Serialize same-session creates before approval consumption.
+    return db.query(RegisterSession).options(selectinload(RegisterSession.register)).filter(RegisterSession.id == int(payload.register_session_id)).with_for_update().populate_existing().first()
+
+
 def create_order(db: Session, payload: OrderCreate, user_id: int | None = None):
-    session = db.query(RegisterSession).options(selectinload(RegisterSession.register)).filter(RegisterSession.id == int(payload.register_session_id)).with_for_update().first()
+    replay = find_order_creation_replay(db,payload,user_id)
+    if replay is not None:
+        return replay
+    session = lock_order_creation_session(db,payload)
+    replay = find_order_creation_replay(db,payload,user_id)
+    if replay is not None:
+        return replay
+    request_uuid, digest = _creation_identity(payload)
     if not session:
         raise ValueError('Register session not found.')
     if session.status != 'open':
@@ -1380,7 +1441,8 @@ def create_order(db: Session, payload: OrderCreate, user_id: int | None = None):
     if not payload.lines:
         raise ValueError('Order must contain at least one line.')
     row = PosOrder(
-        order_uuid=str(uuid.uuid4()),
+        order_uuid=request_uuid or str(uuid.uuid4()),
+        creation_payload_digest=digest,
         order_no=f'PENDING-{uuid.uuid4()}',
         register_session_id=session.id,
         register_id=session.register_id,
@@ -1397,7 +1459,14 @@ def create_order(db: Session, payload: OrderCreate, user_id: int | None = None):
         note=payload.note,
     )
     db.add(row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        replay = find_order_creation_replay(db,payload,user_id)
+        if replay is not None:
+            return replay
+        raise
     row.order_no = _order_no_from_id(row.id, session.business_date)
     _rebuild_order_lines(db, row, payload.lines)
     db.add(row)
@@ -1550,11 +1619,45 @@ def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads):
             ready_quantity=0,
             note=(item.get('note') if isinstance(item, dict) else getattr(item, 'note', None)),
         ))
-    # Only validated lines reach the delete-orphan flush, so a rejected edit
-    # leaves the existing in-session lines and financial totals untouched.
-    row.lines.clear()
-    db.flush()
-    row.lines.extend(planned_lines)
+    # Match unchanged lines against their exact accepted food and financial
+    # details. Reopening a saved order to collect payment must not silently
+    # create a fresh kitchen ticket or discard its prep/ready/served history.
+    # Do not infer a changed food line from its name or catalog ID alone.
+    def ticket_signature(line):
+        return (
+            line.catalog_item_id, line.external_menu_item_id, line.external_sku_id,
+            line.item_name_snapshot, line.prep_station, _quantity(line.quantity),
+            _money(line.unit_price), _money(line.discount_amount), _money(line.line_total),
+            (line.note or ''),
+        )
+
+    unmatched = list(row.lines)
+    additions = []
+    for planned in planned_lines:
+        candidate = next((line for line in unmatched if ticket_signature(line) == ticket_signature(planned)), None)
+        if candidate is None:
+            additions.append(planned)
+        else:
+            unmatched.remove(candidate)
+
+    # Orders already acted upon need an explicit correction/void workflow,
+    # not deletion and recreation of accepted kitchen lines. A user can
+    # append new lines while preserving existing tickets.
+    progressed = {'acknowledged', 'in_progress', 'ready', 'served'}
+    if any(line.kitchen_status in progressed
+           or line.acknowledgement_state == 'acknowledged'
+           or line.prep_started_at_text or line.ready_at_text or line.served_at_text
+           or _quantity(line.ready_quantity)
+           for line in unmatched):
+        raise ValueError('Kitchen has already acted on an edited or removed ticket. Leave that item unchanged and ask a supervisor to review the correction.')
+
+    # Only changed, unstarted lines may reach the delete-orphan flush. Keep
+    # all matched rows attached to preserve primary keys and history.
+    for line in unmatched:
+        row.lines.remove(line)
+    if unmatched:
+        db.flush()
+    row.lines.extend(additions)
     row.subtotal_amount = _money(subtotal)
     row.discount_amount = _money(discount)
     row.tax_amount = _money(tax_amount)
@@ -1563,7 +1666,18 @@ def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads):
     row.balance_due = _money(row.total_amount - _money(row.paid_amount))
     if stations:
         statuses = {line.kitchen_status for line in row.lines}
-        row.kitchen_status = 'held' if statuses == {'held'} else 'queued'
+        if statuses == {'held'}:
+            row.kitchen_status = 'held'
+        elif statuses == {'served'}:
+            row.kitchen_status = 'served'
+        elif statuses == {'ready'} or statuses <= {'ready', 'served'}:
+            row.kitchen_status = 'ready'
+        elif 'in_progress' in statuses:
+            row.kitchen_status = 'in_progress'
+        elif 'acknowledged' in statuses:
+            row.kitchen_status = 'acknowledged'
+        else:
+            row.kitchen_status = 'queued'
     return row
 
 
@@ -2055,7 +2169,7 @@ def pay_order(db: Session, order_id: int, payload: OrderPayPayload, user_id: int
         raise ValueError('Payment total is lower than order total.')
     row.primary_tender = tender_labels[0] if len(set(tender_labels)) == 1 else 'mixed'
     row.status = 'folio_pending' if folio_pending_total > Decimal('0.009') else 'paid'
-    row.kitchen_status = 'queued'
+    # Payment does not reset physical kitchen progress.
     if payload.note:
         row.note = payload.note
     db.add(row)
@@ -2672,7 +2786,10 @@ def list_kitchen_lines(db: Session, station: str | None = None, statuses: list[s
     if station and station not in {'expo', 'pass'}:
         if station in KDS_STATION_FILTER_ALIASES:
             aliases = KDS_STATION_FILTER_ALIASES[station]
-            query = query.filter(or_(PosOrderLine.prep_station.in_([alias for alias in aliases if alias is not None]), PosOrderLine.prep_station.is_(None)))
+            station_match = PosOrderLine.prep_station.in_([alias for alias in aliases if alias is not None])
+            if None in aliases:
+                station_match = or_(station_match, PosOrderLine.prep_station.is_(None))
+            query = query.filter(station_match)
         else:
             query = query.filter(PosOrderLine.prep_station == station)
     if station in {'expo', 'pass'}:
@@ -2759,7 +2876,9 @@ def list_kitchen_lines(db: Session, station: str | None = None, statuses: list[s
 
 
 def update_kitchen_line_status(db: Session, line_id: int, payload, user_id: int | None = None):
-    line = db.query(PosOrderLine).options(selectinload(PosOrderLine.order), selectinload(PosOrderLine.order).selectinload(PosOrder.lines)).filter(PosOrderLine.id == int(line_id)).first()
+    order_id = db.query(PosOrderLine.order_id).filter(PosOrderLine.id == int(line_id)).scalar()
+    order = db.query(PosOrder).options(selectinload(PosOrder.lines)).filter(PosOrder.id == order_id).with_for_update().populate_existing().first() if order_id else None
+    line = next((item for item in order.lines if item.id == int(line_id)), None) if order else None
     if not line:
         raise ValueError('Kitchen line not found.')
     status = str(getattr(payload, 'kitchen_status', payload) or '').strip().lower()
