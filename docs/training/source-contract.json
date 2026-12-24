@@ -1,5 +1,5 @@
 {
-  "production_commit": "446e464a71793cf5f5b5777edc98b77c1e549a3a",
+  "production_commit": "2ff4a6bbb46f034589da78b447b3ac2b20617fdc",
   "protected_files": {
     "backend/alembic/versions/0001_initial_schema.py": "54e9d0463a374e80e96d054993639e0fa1e92487ed83c9eef3e94ee39f4b0992",
     "backend/alembic/versions/0016_breakfast_reservation.py": "7dba2b0f5483e80b45e4780ba790255e820c824fbbd3e0f063b6dd7177586d1d",
@@ -95,10 +95,12 @@
   },
   "reviewed_candidate_scope": "POS #147 room-charge verified identity and independent authorization, manual settlement evidence, kitchen recall/staggered service, dashboard indicator lesson; production code remains unchanged by this training-only patch.",
   "candidate_review": {
-    "source_commit": "58badf350477b1b1d7bae6115b94091f025015eb",
-    "accounting_source_commit": "51be0798514c4fa36ee5919021927fa780209a97",
-    "state": "owner_review_only",
-    "activation_confirmed": false,
-    "lesson_draft": "docs/training/BREAKFAST-OWNER-REVIEW.md"
+    "source_commit": "2ff4a6bbb46f034589da78b447b3ac2b20617fdc",
+    "accounting_source_commit": "1cc26ae3e6dd1d75faea8b8bbd08d27f70b1a639",
+    "state": "live_feature_owner_training_preview_only",
+    "activation_confirmed": true,
+    "activation_run": "51677014561",
+    "lesson_draft": "docs/training/BREAKFAST-OWNER-REVIEW.md",
+    "training_publication": false
   }
 }

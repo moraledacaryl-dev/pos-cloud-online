@@ -23,11 +23,15 @@ class Store:
             CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,learner_id TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,learner_id TEXT NOT NULL,lesson TEXT NOT NULL,mode TEXT NOT NULL,version TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',hints INTEGER NOT NULL DEFAULT 0,step INTEGER NOT NULL DEFAULT 0,fixture TEXT NOT NULL,answer TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',checks INTEGER NOT NULL DEFAULT 0,result TEXT NOT NULL DEFAULT '{}',started_at TEXT DEFAULT CURRENT_TIMESTAMP,finished_at TEXT);
             CREATE TABLE IF NOT EXISTS free_practice(learner_id TEXT PRIMARY KEY REFERENCES learners(id),id TEXT NOT NULL UNIQUE,version TEXT NOT NULL,fixture TEXT NOT NULL,workspace TEXT NOT NULL DEFAULT '{}');
+            CREATE TABLE IF NOT EXISTS prelessons(learner_id TEXT NOT NULL REFERENCES learners(id),lesson TEXT NOT NULL,version TEXT NOT NULL,revision TEXT NOT NULL,acknowledged INTEGER NOT NULL DEFAULT 0,passed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(learner_id,lesson,version,revision));
+            CREATE TABLE IF NOT EXISTS breakfast_preview_unlocks(learner_id TEXT NOT NULL REFERENCES learners(id),lesson TEXT NOT NULL,version TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(learner_id,lesson,version));
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,attempt TEXT NOT NULL,path TEXT NOT NULL,method TEXT NOT NULL,status INTEGER NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,learner_id TEXT NOT NULL,decision TEXT NOT NULL,note TEXT NOT NULL,reviewer TEXT NOT NULL,version TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
             """)
             if "workspace" not in {row[1] for row in db.execute("PRAGMA table_info(attempts)")}:
                 db.execute("ALTER TABLE attempts ADD COLUMN workspace TEXT NOT NULL DEFAULT '{}'")
+            if "prelesson_revision" not in {row[1] for row in db.execute("PRAGMA table_info(attempts)")}:
+                db.execute("ALTER TABLE attempts ADD COLUMN prelesson_revision TEXT")
             if [r[0] for r in db.execute("SELECT version FROM metadata")] != [1]:
                 raise RuntimeError("This progress file needs a newer training application.")
         if os.name == "posix":

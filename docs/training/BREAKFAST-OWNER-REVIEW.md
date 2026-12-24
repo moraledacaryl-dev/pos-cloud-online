@@ -1,6 +1,6 @@
-# Room breakfast — owner review only (not active)
+# Room breakfast — owner review only (live feature, practice preview)
 
-This shows the proposed connected workflow. Do not assign staff, use real guest records or record real orders in this course. Breakfast is not connected until the owner approves the policy and both apps are enabled and verified. Use the existing process until then. Draft lesson keys below are reserved; the existing 45 POS lesson IDs, video approvals, assessment and practice histories stay unchanged.
+This shows the live-verified connected workflow (activation run 51677014561). Do not assign staff, use real guest records or record real orders in this course. Breakfast is live; the local training sandbox remains owner-preview-only and must not be assigned or distributed for staff without owner media approval and isolated practice verification. Draft lesson keys below are reserved; the existing 45 POS lesson IDs, video approvals, assessment and practice histories stay unchanged.
 
 ## BF-RECEPTION-01 · Confirm the included meals (Accounting)
 **Watch:** In a fictional booking, open **Breakfast allowance**. Choose the exact breakfast morning. Breakfast is available from the morning after check-in through checkout morning, including when a guest has checked out on that date. Each eligible morning starts with its own confirmed count and new meal choices. Check **Booking included count** against the booking. Enter the confirmed included meals, tick the confirmation box, and tap **Confirm allowance**. See the remaining meals and reserved guest slots. If there is a legacy breakfast log, ask Accounting to reconcile it first. Never guess from the number of people or enter the POS order again here.
@@ -19,7 +19,7 @@ This shows the proposed connected workflow. Do not assign staff, use real guest 
 **Practice:** Fictional ticket: guest 1 has pancakes, guest 2 eggs well done; separate extra item. Identify the correct guest line, prepare each meal and use the assigned station handoff. Do not re-enter the order.
 **Question:** Guest 2 has the note “egg well done”. Do both guests get that note? **No; only guest 2.** Incorrect: yes, apply it to everyone; remove the note and make the usual meal.
 
-## Owner-only recapture checklist (after release verified)
+## Owner-only recapture checklist (release verified; no staff publication)
 - Reception: booking allowance, service date including checkout morning, daily reset and confirmation, remaining count, legacy warning.
 - Cashier: partial and later redemption, individual meal/note, additional guest current owner-set fee (default ₱200), priced extras, cash and same verified active booking; checkout guest with no active booking uses ordinary payment; stale quote refresh vs retry-original; show retry-original screen only with isolated sample.
 - Kitchen: ticket label, per-guest notes, individually prepared lines, normal handoff, no guest identity or payment information.

@@ -70,7 +70,11 @@ const Sidebar = forwardRef(function Sidebar({ mobileOpen = false, onNavigate, on
     if (typeof window !== 'undefined') window.localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0');
   }, [collapsed]);
 
-  const visibleGroups = useMemo(() => visibleRouteGroups(user), [user]);
+  const visibleGroups = useMemo(() => {
+    const groups = visibleRouteGroups(user);
+    if (process.env.NEXT_PUBLIC_POS_TRAINING !== '1' || pathname === '/breakfast') return groups;
+    return groups.map(group => ({ ...group, items: group.items.filter(item => item.href !== '/breakfast') })).filter(group => group.items.length);
+  }, [user, pathname]);
   const className = `${collapsed ? 'sidebar collapsed' : 'sidebar'}${mobileOpen ? ' mobile-open' : ''}`;
 
   return (

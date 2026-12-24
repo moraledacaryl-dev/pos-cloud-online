@@ -44,6 +44,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - run: python scripts/training/ci-run.py
+      - run: python scripts/training/ci-breakfast-preview.py
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
@@ -52,6 +53,8 @@ jobs:
             dist/TRAINING-VERIFICATION.json
             frontend/training-report
             frontend/training-test-results
+            frontend/training-preview-report
+            frontend/training-preview-test-results
   native:
     name: Native training app (${{ matrix.os }})
     if: github.event_name == 'workflow_dispatch'

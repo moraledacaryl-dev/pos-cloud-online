@@ -1,8 +1,8 @@
 """Employee copy and source-backed tasks; assessment answers stay on the server."""
 
-VERSION = "2026.12.24.1"
-SOURCE = "446e464a71793cf5f5b5777edc98b77c1e549a3a"
-ROLES = {"cashier": "Cashier", "kitchen": "Kitchen & bar", "manager": "Shift supervisor"}
+VERSION = "2026.12.24.3"
+SOURCE = "2ff4a6bbb46f034589da78b447b3ac2b20617fdc"
+ROLES = {"cashier": "Cashier", "kitchen": "Kitchen", "cafe": "Café / barista", "manager": "Shift supervisor"}
 MODULES = {
     "A": "Start your shift",
     "B": "Take and manage orders",
@@ -15,9 +15,9 @@ MODULES = {
     "I": "Handle interruptions",
     "J": "Complete a shift",
 }
-ALL = ["cashier", "kitchen", "manager"]
-COUNTER = ["cashier", "manager"]
-KITCHEN = ["kitchen", "manager"]
+ALL = ["cashier", "kitchen", "cafe", "manager"]
+COUNTER = ["cashier", "cafe", "manager"]
+KITCHEN = ["kitchen", "cafe", "manager"]
 SUPERVISOR = ["manager"]
 LESSONS = []
 
@@ -342,7 +342,7 @@ lesson(
         "Check the order is pending folio, rather than collected cash.",
     ],
     "A room charge is a guest balance. It does not add cash to your drawer.",
-    "No matching current guest: stop and ask Reception to verify. Cashiers select verified bookings only. Never create or guess guest details.",
+    "No matching current guest: stop and ask Reception to verify. Cashiers select known bookings only; never add a guest or use manual folio.",
     "Does a pending room charge belong in your cash count?",
     "No. It is a guest balance awaiting folio posting.",
     ["Yes, because the order has been finalized.", "Yes, if the guest promises to settle later."],
@@ -355,7 +355,7 @@ lesson(
     "read",
     "/room-charges",
     "Review a pending room charge and check the room, guest, stay date and amount.",
-    ["Open Room Charges.", "Find the assigned charge. Do not change guest details yourself.", "Read the guest and booking details before deciding what to do."],
+    ["Open Room Charges.", "Find the assigned charge. Do not change the booking details yourself.", "Read the guest and booking details before deciding what to do."],
     "A room number alone does not identify the correct stay.",
     "Do not use another guest record because the correct guest is missing.",
     "The room matches, but the guest name is different. What should you do?",
@@ -372,7 +372,7 @@ lesson(
     "Review the assigned room charge and identify who should resolve a pending or rejected posting.",
     ["Open the charge details.", "Read the current posting status and message.", "Keep the order number for the Reception handover."],
     "Finalized in POS and posted to the guest folio are different states.",
-    "If pending, give Reception the original order number. Only an assigned booking verifier can add or edit bookings; confirming payment also needs permission and actual receipt/date.",
+    "If posting is pending, tell Reception the order number. Only an authorized supervisor or assigned Reception may verify a booking. Do not add another charge.",
     "A charge remains pending. What should the handover include?",
     "Order number, guest/stay, amount and current posting status.",
     ["A new room charge for the same amount.", "Only the room number."],
@@ -386,7 +386,7 @@ lesson(
     "/kitchen",
     "Find {guest}’s ticket at {table}. Read the quantity and special instruction before preparation.",
     [
-        "Open Tickets. Choose your assigned station (Kitchen, Bar or Expo at the pass). Station buttons filter tickets, not permissions.",
+        "Open Tickets. Choose Kitchen, Café or Bar for your assigned station. At the pass, choose Expo.",
         "Find {table} and the assigned item.",
         "Read its quantity and special instruction.",
         "Tap Recipe to check the ingredients for one order and the service steps.",
@@ -394,7 +394,7 @@ lesson(
         "Check the status before choosing Start.",
     ],
     "Read the ticket before starting. Start records that preparation is in progress.",
-    "If the station, item or recipe link is wrong, missing or on hold, ask the lead. Work only on your assigned station.",
+    "Station buttons filter what you see; they do not limit account access. Work only on your station. If a recipe is missing or on hold, ask your lead.",
     "When should you choose Start?",
     "When you have read the ticket and preparation is beginning.",
     ["On every new ticket immediately, whether work has begun or not.", "After service just to clear the ticket."],
@@ -415,7 +415,7 @@ lesson(
         "Leave it in progress until it is actually ready.",
     ],
     "Change the status when the work changes, not just to clear the queue.",
-    "A held ticket waits for service to confirm. Open Held, tap Fire, then Start when beginning.",
+    "A held ticket waits until service confirms it. Open Held, tap Fire, then Start when beginning.",
     "A held course is still waiting for the guest. What should you do?",
     "Confirm release with service staff before preparing it.",
     ["Mark it ready to remove it from the queue.", "Treat it as already served."],
@@ -432,10 +432,10 @@ lesson(
         "Open the assigned ticket.",
         "Choose Start when preparation begins, then choose Partial.",
         "Enter ready quantity 1 and choose Save partial readiness.",
-        "Check remaining work. Tell the pass how many are ready. Tap Ready only when all are ready.",
+        "Check the remaining quantity. Tell the pass how many are ready. Tap Ready only once all are ready.",
     ],
     "Report the quantity actually ready. Do not mark the whole item ready when only part is complete.",
-    "If the quantity is wrong, correct it before the pass sends the order out.",
+    "If Save is rejected, the partial dialog keeps your quantity. Check the current ticket, correct the issue and retry; do not mark Ready to bypass the error.",
     "Only one of several dishes is ready. What should the screen show?",
     "One ready, with the remaining quantity still unfinished.",
     ["The entire line ready.", "The entire order served."],
@@ -450,11 +450,11 @@ lesson(
     "Finish the assigned item, mark it ready, then mark it served after it has left the pass.",
     [
         "Check the dish, quantity, table and special instructions.",
-        "Mark the item Ready. If work remains, tap Recall, check again, then mark Ready when finished.",
+        "Mark the item Ready. If more work is needed, tap Recall. Check it and mark Ready again.",
         "Open the Ready view and confirm collection for the correct table.",
         "Mark it Served after handoff. Never restart an already served item.",
     ],
-    "Ready means prepared. Served means handed over. Recall clears Ready until you check again.",
+    "Ready means prepared. Served means handed over. Recall clears Ready until staff check it again.",
     "An allergy instruction is unclear: stop and confirm it; the status control cannot make the food safe.",
     "A dish is cooked but still at the pass. Which status fits?",
     "Ready.",
@@ -788,10 +788,10 @@ lesson(
     "/kitchen",
     "Read both station tickets, start preparation, mark ready and then served. Confirm the special instructions before service.",
     [
-        "Read each assigned ticket and note, using the station filter. Expo is where ready items can be checked for handoff.",
+        "Read each assigned station ticket and note. Bar and Expo are filtered ticket views, not separate access roles.",
         "Choose Start when preparation begins.",
         "Mark items Ready only when complete, then open the Ready view.",
-        "Mark Served after actual collection. If one item is Served and another Ready, hand off the remaining item before calling the whole order Served."
+        "Mark Served after actual collection for the correct table. A recalled item returns to Active until Ready again.",
         "Check no assigned work remains unfinished.",
     ],
     "Your final check covers the correct ticket, quantity, note and service status.",
@@ -938,12 +938,48 @@ lesson(
     "No. Extra drawer cash is a cash movement, not a sale.",
     ["Yes. All cash coming in is sales.", "Yes, but only when the shift is closed."],
 )
+
+# Stable new lesson keys, visible only in an explicitly launched owner preview.
+lesson(
+    "BF-CASHIER-01", "B", "Take a room breakfast", COUNTER, "breakfastcash", "/breakfast",
+    "Practice Room 201: Guest 1 orders included pancakes, No butter. Guest 2 will order later. Add Guest 3's paid pancakes, Extra egg, No syrup, plus one Practice Coffee. Pay the confirmed amount once.",
+    ["Open Room Breakfast and choose the open register and Practice Room 201.",
+     "Choose Guest 1, Practice Pancakes, and note No butter. Leave Guest 2 for later.",
+     "Add a paid guest, Practice Pancakes, Extra egg, and note No syrup.",
+     "Add one Practice Coffee. Review the displayed price and send to kitchen.",
+     "Pay once using cash or the same verified room."],
+    "Use the current displayed extra breakfast fee. Included meals and free notes cost nothing; charge priced extras once.",
+    "If the send fails, retry the saved request. Never charge a different room or repeat a completed payment.",
+    "One of two included guests orders now. What do you do?",
+    "Use only that guest's slot and leave the other available.",
+    ["Use both included slots now.", "Charge the included guest the extra breakfast price."],
+)
+lesson(
+    "BF-KITCHEN-01", "E", "Cook each guest's breakfast", KITCHEN, "breakfastkitchen", "/kitchen",
+    "Find Practice Room 201 breakfast. Make Guest 1's pancakes with No butter; mark that meal Started, Ready and Served. Leave all other lines unchanged.",
+    ["Open Kitchen and choose Kitchen station or All.", "Read Guest 1's own note: No butter.",
+     "Tap Start, then Ready when the meal is prepared.", "Open Ready and tap Served after handoff.",
+     "Keep the other guest meals and cafe add-on separate."],
+    "Each guest's note stays on their own dish. Kitchen does not need payment details.",
+    "If any note is unclear, ask the cashier rather than guessing.",
+    "Guest 2 asks for egg well done. Does it apply to every guest?",
+    "No, only Guest 2.", ["Yes, all guests.", "Remove the note."],
+)
+BREAKFAST_PREVIEW_LESSONS = LESSONS[-2:]
+del LESSONS[-2:]
+
 LESSONS.sort(key=lambda row: row["module"])
 
 BY_ID = {row["id"]: row for row in LESSONS}
 
 
 def for_role(lesson, role):
+    if lesson["id"] == "BF-KITCHEN-01" and role == "cafe":
+        return {**lesson,
+                "task": "Find the breakfast ticket. Use Cafe station and prepare the separate Practice Coffee add-on. Start, Ready and Served; leave all guest meals unchanged.",
+                "steps": ["Open Kitchen and choose Cafe station.", "Find the separate Breakfast add-on: Practice Coffee.",
+                          "Tap Start, then Ready when prepared.", "Open Ready and tap Served after handoff.",
+                          "Leave the other kitchen guest meals unchanged."]}
     if role != "kitchen":
         return lesson
     if lesson["id"] == "find-work":

@@ -9,6 +9,10 @@ def allowed_change(path, method, lesson, fixture):
         return True
     if method not in {"POST", "PUT", "PATCH"}:
         return False
+    if kind == "breakfastcash":
+        return method == "POST" and (path == "/api/breakfast/orders" or bool(re.fullmatch(r"/api/orders/\d+/pay", path)))
+    if kind == "breakfastkitchen":
+        return method == "POST" and any(path == f"/api/kitchen/lines/{line}/status" for line in fixture["breakfast_lines"])
     order = fixture.get("order")
     session = fixture.get("session")
     if kind == "read":
@@ -76,6 +80,7 @@ def allowed_free_change(path, method, role):
     choices = {
         "cashier": counter,
         "kitchen": kitchen,
+        "cafe": counter + kitchen,
         "manager": counter + kitchen + supervisor,
     }.get(role, [])
     return any(method == verb and re.fullmatch(pattern, path) for verb, pattern in choices)

@@ -70,15 +70,20 @@ def values(seed, mode):
         mode=mode,
         discount="20.00",
         partial_refund="30.00",
+        breakfast_actor_id=rng.randrange(100_000_000, 2_000_000_000),
     )
 
 
 def prepare(path, lesson, fixture, role):
+    if role == "cafe":
+        fixture["item"] = "Practice Iced Chocolate"
+        fixture["note"] = "No ice; confirm guest instruction"
     engine = engine_for(path)
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         ensure_permissions_seed(db)
         actor = User(
+            id=fixture["breakfast_actor_id"] if lesson["kind"].startswith("breakfast") else None,
             username="practice",
             full_name="Practice colleague",
             role=role,
@@ -108,7 +113,7 @@ def prepare(path, lesson, fixture, role):
             sku_code="PRACTICE-SANDWICH",
             category_name="Practice Menu",
             module_slug="restaurant",
-            prep_station="kitchen",
+            prep_station="cafe" if role == "cafe" else "kitchen",
             price=fixture["price"],
             tax_rate="0.12",
             service_charge_rate="0.10",
@@ -123,7 +128,7 @@ def prepare(path, lesson, fixture, role):
                 sku_code="PRACTICE-TEA",
                 category_name="Practice Drinks",
                 module_slug="bar",
-                prep_station="bar",
+                prep_station="cafe" if role == "cafe" else "bar",
                 price="75",
                 tax_rate="0",
                 service_charge_rate="0",
@@ -139,6 +144,13 @@ def prepare(path, lesson, fixture, role):
             db.commit()
         fixture.update(actor=actor.id, register=drawer.id, item_id=item.id)
         kind = lesson["kind"]
+        if kind.startswith("breakfast"):
+            from training.breakfast import prepare_breakfast
+            fixture["breakfast_role"] = role
+            result = prepare_breakfast(db, fixture, kind)
+            db.close()
+            engine.dispose()
+            return result
         if kind not in {"open", "final"}:
             session = open_register_session(
                 db,
@@ -272,6 +284,9 @@ def prepare(path, lesson, fixture, role):
 
 def verify(db, lesson, fixture, events):
     kind = lesson["kind"]
+    if kind.startswith("breakfast"):
+        from training.breakfast import verify_breakfast
+        return verify_breakfast(db, lesson, fixture)
     actual = []
 
     def check(ok, message):
@@ -293,6 +308,9 @@ def verify(db, lesson, fixture, events):
             any(e["method"] == "GET" and e["status"] == 200 and e["path"].startswith(prefix) for e in events),
             "Open the assigned practice screen before checking your answer.",
         )
+        if lesson["id"] == "acknowledge":
+            check(any(e["method"] == "GET" and e["status"] == 200 and e["path"] == f"/api/recipes/ticket/{fixture['line']}" for e in events),
+                  "Open the Recipe for your assigned ticket; a ticket list alone is not the recipe check.")
         return actual
     check(bool(writes), "Save the assigned work in the POS screen before checking it.")
     session = (
