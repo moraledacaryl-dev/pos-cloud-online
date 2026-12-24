@@ -1592,12 +1592,16 @@ def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads, *, breakfast
         )
         if breakfast_authorization and item_index < len(breakfast_authorization['choices']):
             choice=breakfast_authorization['choices'][item_index]
-            if (choice['catalog_item_id']!=catalog.id or qty!=1 or choice['base_price'] not in {0,200}
-                or modifier_total<0 or tax_rate or service_rate):
+            base_price=Decimal(str(choice['base_price']))
+            snapshot=Decimal(str(breakfast_authorization['additional_price_snapshot']))
+            expected_base=Decimal('0') if choice['charge_kind']=='included' else snapshot
+            if (choice['catalog_item_id']!=catalog.id or qty!=1 or choice['charge_kind'] not in {'included','additional'}
+                or not base_price.is_finite() or not snapshot.is_finite() or base_price!=expected_base or not 0<=snapshot<=Decimal('1000000')
+                or snapshot!=snapshot.quantize(Decimal('0.01')) or modifier_total<0 or tax_rate or service_rate):
                 raise ValueError('Breakfast meal pricing or catalog setup changed. Reconcile the original reservation.')
             if not (str(catalog.module_slug or '').casefold()=='breakfast' or str(catalog.category_name or '').strip().casefold()=='breakfast'):
                 raise ValueError('Breakfast reservation requires an eligible Breakfast menu item.')
-            qualified_pastry_price=Decimal(choice['base_price'])
+            qualified_pastry_price=base_price
         expected_unit_price = _validated_money(
             qualified_pastry_price + modifier_total,
             f'{catalog.display_name} unit price',

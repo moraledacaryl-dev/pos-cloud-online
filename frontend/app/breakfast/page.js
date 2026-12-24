@@ -5,6 +5,7 @@ import {request,fetchRegisterSessions,fetchAccountingAccounts,fetchInHouseBookin
 import {useCurrentUser} from '../../lib/useCurrentUser';
 
 const peso=v=>Number(v||0).toLocaleString('en-PH',{style:'currency',currency:'PHP'});
+const QUOTE_CHANGED='Breakfast price changed. Refresh and review before sending. No reservation was created.';
 const blank=(slot,kind)=>({guest_slot:slot,charge_kind:kind,catalog_item_id:'',note:'',modifiers:[]});
 function Upgrades({item,value,onChange}) {
  const groups=Array.isArray(item?.modifiers)?item.modifiers.filter(g=>g&&g.id&&Array.isArray(g.options)):[];
@@ -30,7 +31,9 @@ export default function BreakfastPage(){
  const storageKey=user?.id?'breakfast.pending.v1.'+user.id:null;
  const selected=loaded?.allowances?.find(x=>String(x.booking_id)===bookingId);
  const menu=useMemo(()=>new Map((loaded?.catalog||[]).map(x=>[String(x.catalog_item_id),x])),[loaded]);
- const total=choices.reduce((s,c)=>s+(c.charge_kind==='included'?0:200)+upgradeCost(menu.get(String(c.catalog_item_id)),c.modifiers),0)+extras.reduce((s,e)=>s+Number(e.quantity||0)*(Number(menu.get(String(e.catalog_item_id))?.price||0)+upgradeCost(menu.get(String(e.catalog_item_id)),e.modifiers)),0);
+ const additionalPrice=Number(selected?.additional_price);
+ const validPrice=selected?.additional_price!=null&&Number.isFinite(additionalPrice)&&additionalPrice>=0;
+ const total=choices.reduce((s,c)=>s+(c.charge_kind==='included'?0:additionalPrice)+upgradeCost(menu.get(String(c.catalog_item_id)),c.modifiers),0)+extras.reduce((s,e)=>s+Number(e.quantity||0)*(Number(menu.get(String(e.catalog_item_id))?.price||0)+upgradeCost(menu.get(String(e.catalog_item_id)),e.modifiers)),0);
  async function load(){
   try{const data=await request('/breakfast/choices');setLoaded(data);const ss=await fetchRegisterSessions({status:'open'});setSessions((ss||[]).filter(x=>x.business_date===data.service_date));const aa=await fetchAccountingAccounts().catch(()=>[]);setAccounts(Array.isArray(aa)?aa:[]);const ff=await fetchInHouseBookings({stay_date:data.service_date}).catch(()=>[]);setFolios(Array.isArray(ff)?ff:[]);}
   catch(e){setError(e.message||'Breakfast is unavailable. Ask Reception to confirm the booking.');}
@@ -45,12 +48,12 @@ export default function BreakfastPage(){
  async function place(){
   if(running.current)return;running.current=true;setBusy(true);setError('');
   try {
-   const payload=pending||{client_request_id:crypto.randomUUID(),register_session_id:Number(sessionId),booking_id:Number(bookingId),service_date:loaded.service_date,
+   const payload=pending||{client_request_id:crypto.randomUUID(),register_session_id:Number(sessionId),booking_id:Number(bookingId),service_date:loaded.service_date,expected_additional_price:String(selected.additional_price),
     choices:choices.map(c=>({...c,catalog_item_id:Number(c.catalog_item_id)})),extras:extras.map(e=>({...e,catalog_item_id:Number(e.catalog_item_id),quantity:Number(e.quantity)}))};
    persist({pending:payload});setPending(payload);
    const result=await request('/breakfast/orders',{method:'POST',body:JSON.stringify(payload)});
    setOrder(result);setPending(null);persist({order_id:result.id});setReceived(String(result.total_amount||0));
-  } catch(e){setError((e.message||'Breakfast request could not finish.')+' Retry the same request to avoid duplicate meals.');}finally{running.current=false;setBusy(false);}
+  } catch(e){if(e.status===409&&e.message===QUOTE_CHANGED){persist(null);setPending(null);await load();setError(QUOTE_CHANGED);}else setError((e.message||'Breakfast request could not finish.')+' Retry the same request to avoid duplicate meals.');}finally{running.current=false;setBusy(false);}
  }
  const matchingFolios=folios.filter(f=>f.source==='accounting_booking_sync'&&f.beds24_booking_id===order?.breakfast_booking_key&&f.stay_date===order?.business_date&&f.is_active);
  async function settle(){
@@ -69,7 +72,7 @@ export default function BreakfastPage(){
  }
  function reset(){if(storageKey)sessionStorage.removeItem(storageKey);setOrder(null);setPending(null);setChoices([]);setExtras([]);setBookingId('');setTender('cash');setReference('');setAccountId('');setFolioId('');setError('');load();}
  const settled=order&&['paid','folio_pending'].includes(order.status);
- const valid=selected&&sessionId&&choices.length>0&&choices.every(c=>c.catalog_item_id)&&extras.every(e=>e.catalog_item_id&&Number(e.quantity)>0&&Number.isInteger(Number(e.quantity)));
+ const valid=selected&&validPrice&&sessionId&&choices.length>0&&choices.every(c=>c.catalog_item_id)&&extras.every(e=>e.catalog_item_id&&Number(e.quantity)>0&&Number.isInteger(Number(e.quantity)));
  const payReady=order&&(tender==='cash'?Number(received)>=Number(order.total_amount):tender==='room_charge'?!!folioId:!!reference.trim()&&!!accountId);
  return <div className="stack">
  <section className="section"><div className="row wrap" style={{justifyContent:'space-between'}}><div><h1>Room Breakfast</h1><p className="muted">Pick a guest, choose their meal, send it to the kitchen.</p></div><Link href="/pos">Regular POS</Link></div>
@@ -84,8 +87,8 @@ export default function BreakfastPage(){
  </section>:pending?<section className="section"><h2>Saved breakfast request</h2><p>Do not make another ticket. Retry this same request to recover the original order.</p><button className="primary" disabled={busy} onClick={place}>Retry original breakfast request</button></section>:loaded&&<>
  <section className="section"><h2>1 · Choose booking</h2><div className="form-grid"><label className="field">Open register<select value={sessionId} onChange={e=>setSessionId(e.target.value)}><option value="">Choose open register</option>{sessions.map(s=><option key={s.id} value={s.id}>{s.register_name||s.session_code}</option>)}</select></label><label className="field">Room / booking<select value={bookingId} onChange={e=>selectBooking(e.target.value)}><option value="">Choose confirmed booking</option>{loaded.allowances.map(a=><option key={a.booking_id} value={a.booking_id}>{a.room_name||'Room'} · Booking {a.booking_id} · {a.included_remaining} included left</option>)}</select></label></div>
  {selected&&<p className="muted">{selected.included_remaining} of {selected.included_count} included meals available · {selected.service_date}</p>}</section>
- {selected&&<section className="section"><h2>2 · Choose guests and meals</h2><div className="row wrap">{selected.available_included_slots.map(slot=><button key={slot} type="button" className={choices.some(c=>c.guest_slot===slot)?'primary':'secondary'} onClick={()=>toggleSlot(slot)}>Guest {slot} · Included</button>)}<button className="secondary" type="button" onClick={addAdditional}>+ Additional breakfast · ₱200</button></div>
- {choices.map(c=><div className="card stack" key={c.guest_slot} style={{marginTop:10}}><div className="row wrap" style={{justifyContent:'space-between'}}><strong>Guest {c.guest_slot} · {c.charge_kind==='included'?'Included · ₱0':'Additional · ₱200'}</strong><button className="secondary" onClick={()=>setChoices(xs=>xs.filter(x=>x.guest_slot!==c.guest_slot))}>Remove</button></div><label className="field">Meal<select aria-label={`Meal for guest ${c.guest_slot}`} value={c.catalog_item_id} onChange={e=>upd(c.guest_slot,'catalog_item_id',e.target.value)}><option value="">Select breakfast meal</option>{loaded.catalog.filter(x=>x.breakfast).map(x=><option key={x.catalog_item_id} value={x.catalog_item_id}>{x.name}</option>)}</select></label><Upgrades item={menu.get(String(c.catalog_item_id))} value={c.modifiers} onChange={v=>upd(c.guest_slot,'modifiers',v)}/><label className="field">Guest note<textarea rows={2} style={{minHeight:60}} aria-label={`Note for guest ${c.guest_slot}`} value={c.note} maxLength={500} onChange={e=>upd(c.guest_slot,'note',e.target.value)} placeholder="e.g. No butter, egg well done"/></label></div>)}
+ {selected&&<section className="section"><h2>2 · Choose guests and meals</h2><div className="row wrap">{selected.available_included_slots.map(slot=><button key={slot} type="button" className={choices.some(c=>c.guest_slot===slot)?'primary':'secondary'} onClick={()=>toggleSlot(slot)}>Guest {slot} · Included</button>)}<button className="secondary" type="button" disabled={!validPrice} onClick={addAdditional}>+ Additional breakfast · {validPrice?peso(additionalPrice):'Price unavailable'}</button></div>
+ {choices.map(c=><div className="card stack" key={c.guest_slot} style={{marginTop:10}}><div className="row wrap" style={{justifyContent:'space-between'}}><strong>Guest {c.guest_slot} · {c.charge_kind==='included'?'Included · ₱0':`Additional · ${peso(additionalPrice)}`}</strong><button className="secondary" onClick={()=>setChoices(xs=>xs.filter(x=>x.guest_slot!==c.guest_slot))}>Remove</button></div><label className="field">Meal<select aria-label={`Meal for guest ${c.guest_slot}`} value={c.catalog_item_id} onChange={e=>upd(c.guest_slot,'catalog_item_id',e.target.value)}><option value="">Select breakfast meal</option>{loaded.catalog.filter(x=>x.breakfast).map(x=><option key={x.catalog_item_id} value={x.catalog_item_id}>{x.name}</option>)}</select></label><Upgrades item={menu.get(String(c.catalog_item_id))} value={c.modifiers} onChange={v=>upd(c.guest_slot,'modifiers',v)}/><label className="field">Guest note<textarea rows={2} style={{minHeight:60}} aria-label={`Note for guest ${c.guest_slot}`} value={c.note} maxLength={500} onChange={e=>upd(c.guest_slot,'note',e.target.value)} placeholder="e.g. No butter, egg well done"/></label></div>)}
  <button className="secondary" onClick={()=>setExtras(xs=>[...xs,{catalog_item_id:'',quantity:1,note:'',modifiers:[]}])}>+ Add-on / extra item</button>
  {extras.map((e,i)=><div className="card stack" key={i}><label className="field">Add-on<select aria-label={`Add-on item ${i+1}`} value={e.catalog_item_id} onChange={ev=>updExtra(i,'catalog_item_id',ev.target.value)}><option value="">Select add-on</option>{loaded.catalog.filter(x=>!x.breakfast).map(x=><option key={x.catalog_item_id} value={x.catalog_item_id}>{x.name} · {peso(x.price)}</option>)}</select></label><label className="field">Quantity<input type="number" min="1" step="1" value={e.quantity} onChange={ev=>updExtra(i,'quantity',ev.target.value)}/></label><Upgrades item={menu.get(String(e.catalog_item_id))} value={e.modifiers} onChange={v=>updExtra(i,'modifiers',v)}/><label className="field">Note<input maxLength={500} value={e.note} onChange={ev=>updExtra(i,'note',ev.target.value)}/></label><button className="secondary" onClick={()=>setExtras(xs=>xs.filter((_,j)=>j!==i))}>Remove add-on</button></div>)}
  </section>}

@@ -19,6 +19,8 @@ from app.services.pos_service import create_order, get_order, today_iso
 SOURCE='canonical_breakfast'
 EVENT='breakfast.redemption.link'
 class BreakfastUnavailable(ValueError): pass
+class BreakfastQuoteChanged(ValueError): pass
+QUOTE_CHANGED='Breakfast price changed. Refresh and review before sending. No reservation was created.'
 class Strict(BaseModel):
     model_config=ConfigDict(extra='forbid')
 class Choice(Strict):
@@ -37,6 +39,11 @@ class BreakfastCreate(Strict):
     register_session_id:StrictInt=Field(gt=0)
     booking_id:StrictInt=Field(gt=0)
     service_date:date
+    expected_additional_price:Decimal|None=Field(default=None,ge=0,le=1000000,decimal_places=2)
+    @field_validator('expected_additional_price')
+    @classmethod
+    def normalize_price(cls,value):
+        return value.quantize(Decimal('0.01')) if value is not None else None
     choices:list[Choice]=Field(min_length=1,max_length=100)
     extras:list[Extra]=Field(default_factory=list,max_length=100)
     @field_validator('client_request_id')
@@ -64,7 +71,11 @@ def call(path,body=None):
     try:
         with httpx.Client(timeout=8,trust_env=False,follow_redirects=False) as client:
             response=client.request('GET' if body is None else 'POST',base+'/api/breakfast/service/'+path,json=body,headers={'X-Breakfast-Service-Key':key})
-        if response.status_code in {400,409}:raise ValueError(response.json().get('detail','Breakfast request rejected.'))
+        if response.status_code in {400,409}:
+            detail=response.json().get('detail','Breakfast request rejected.')
+            if response.status_code==409 and isinstance(detail,dict) and detail.get('code')=='breakfast_quote_changed':
+                raise BreakfastQuoteChanged(QUOTE_CHANGED)
+            raise ValueError(detail)
         if response.status_code!=200:raise BreakfastUnavailable('Breakfast connection unavailable. Check the same request; do not start another ticket.')
         return response.json()
     except httpx.HTTPError as exc:raise BreakfastUnavailable('Breakfast connection unavailable. Retry the same saved request.') from exc
@@ -94,6 +105,7 @@ def list_choices(db):
 def _assignment(payload,actor_id):
     return {'client_request_id':payload.client_request_id,'booking_id':payload.booking_id,
             'service_date':payload.service_date.isoformat(),'actor_id':actor_id,
+            'expected_additional_price':format(payload.expected_additional_price,'f') if payload.expected_additional_price is not None else None,
             'choices':[x.model_dump(mode='json') for x in payload.choices],'extras':[x.model_dump(mode='json') for x in payload.extras]}
 
 def create_breakfast_order(db,payload,actor_id,*,gateway=call):
@@ -111,13 +123,19 @@ def create_breakfast_order(db,payload,actor_id,*,gateway=call):
         if len({x.guest_slot for x in payload.choices})!=len(payload.choices):raise ValueError('Each guest must have one distinct slot.')
         _catalog(db,payload.choices,payload.extras)
     authorization=gateway('reserve',assign)
-    # Only exact authority data may grant fixed-price breakfast. Never trust a client price.
-    expected_choices=[{**x,'base_price':0 if x['charge_kind']=='included' else 200} for x in assign['choices']]
-    if (authorization.get('reservation_id')!=payload.client_request_id or authorization.get('booking_id')!=payload.booking_id
-        or authorization.get('service_date')!=service_date or authorization.get('choices')!=expected_choices
-        or authorization.get('extras')!=assign['extras'] or authorization.get('base_total')!=sum(x['base_price'] for x in expected_choices)
-        or not authorization.get('booking_key')):
-        raise BreakfastUnavailable('Breakfast authorization could not be verified.')
+    # Verify the immutable Accounting snapshot (the client carries only its displayed expected quote).
+    try:
+        snapshot=Decimal(str(authorization['additional_price_snapshot']))
+        if not snapshot.is_finite() or not 0<=snapshot<=Decimal('1000000') or snapshot!=snapshot.quantize(Decimal('0.01')):raise ValueError
+        if any(x['charge_kind']=='additional' for x in assign['choices']) and snapshot!=payload.expected_additional_price:raise ValueError
+        expected_choices=[{**x,'base_price':format((Decimal('0') if x['charge_kind']=='included' else snapshot).quantize(Decimal('0.01')),'f')} for x in assign['choices']]
+        base_total=sum((Decimal(x['base_price']) for x in expected_choices),Decimal('0'))
+        if (authorization.get('reservation_id')!=payload.client_request_id or authorization.get('booking_id')!=payload.booking_id
+            or authorization.get('service_date')!=service_date or authorization.get('choices')!=expected_choices
+            or authorization.get('extras')!=assign['extras'] or Decimal(str(authorization.get('base_total')))!=base_total
+            or not authorization.get('booking_key')):raise ValueError
+    except (ValueError,KeyError,ArithmeticError,TypeError):
+        raise BreakfastUnavailable('Breakfast authorization could not be verified.') from None
     if not existing and authorization.get('state')!='reserved':
         raise BreakfastUnavailable('Reservation already has a linked POS ticket. Reconcile the original order rather than creating another.')
     if existing:

@@ -1,9 +1,12 @@
+from uuid import uuid4
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from app.api import breakfast as breakfast_api
 from app.api.deps import get_current_user
 from app.api.kitchen import router as kitchen_router
 from app.api.orders import router as orders_router
@@ -12,9 +15,10 @@ from app.api.system_settings import router as settings_router
 from app.db.database import Base, get_db
 from app.models.entities import AuditLog, Permission, Role, User, UserPermissionOverride, UserRole
 from app.services.permission_service import ROLE_PERMISSION_PRESETS, ensure_permissions_seed, get_user_permission_keys
+from app.services.pos_service import today_iso
 
 
-def test_kitchen_and_cafe_have_different_authenticated_workspaces():
+def test_kitchen_and_cafe_have_different_authenticated_workspaces(monkeypatch):
     engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     users = {}
@@ -38,6 +42,8 @@ def test_kitchen_and_cafe_have_different_authenticated_workspaces():
 
     service = FastAPI()
     service.include_router(kitchen_router, prefix='/kitchen')
+    service.include_router(breakfast_api.router, prefix='/breakfast')
+    monkeypatch.setattr(breakfast_api,'call',lambda path:[])
     service.include_router(orders_router, prefix='/orders')
     service.include_router(recipes_router, prefix='/recipes')
     service.include_router(settings_router, prefix='/system-settings')
@@ -57,6 +63,9 @@ def test_kitchen_and_cafe_have_different_authenticated_workspaces():
         assert client.get('/kitchen/tickets?station=kitchen').status_code == 200
         assert client.get('/recipes/dishes').status_code == 200
         assert client.get('/orders').status_code == 403
+        assert client.get('/breakfast/choices').status_code == 403
+        denied={'client_request_id':str(uuid4()),'register_session_id':1,'booking_id':1,'service_date':today_iso(),'expected_additional_price':'200.00','choices':[{'guest_slot':1,'charge_kind':'included','catalog_item_id':1}]}
+        assert client.post('/breakfast/orders',json=denied).status_code==403
 
         active_role = 'cafe'
         assert client.get('/kitchen/tickets?station=cafe').status_code == 200
@@ -64,11 +73,13 @@ def test_kitchen_and_cafe_have_different_authenticated_workspaces():
 
         active_role = 'cashier'
         assert client.get('/orders').status_code == 200
+        assert client.get('/breakfast/choices').status_code==200
         assert client.get('/kitchen/tickets').status_code == 403
 
 
         active_role = 'barista'
         assert client.get('/kitchen/tickets?station=cafe').status_code == 200
+        assert client.get('/breakfast/choices').status_code==200
         assert client.get('/orders').status_code == 200
 
         active_role = 'manager'
