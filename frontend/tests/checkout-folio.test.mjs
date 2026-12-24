@@ -33,11 +33,13 @@ test('a room identity confirms only when the selected snapshot, room, guest, and
 test('drawer clerks do not get supervisor routing or manual folio; cash does not depend on booking lookup', () => {
   const cashier = {role:'cashier', permissions:['pos.use','room_charges.manage']};
   const manager = {role:'manager', permissions:['pos.use','settings.manage']};
-  const manual = {tender_type:'room_charge', manual_folio:true, room_charge_room_number:'302', room_charge_guest_label:'Demo Guest'};
+  const manual = {tender_type:'room_charge', manual_folio:true, room_charge_room_number:'302', room_charge_guest_label:'Demo Guest', room_charge_booking_date:'2026-12-24', room_charge_note:'Reception confirmed booking R302'};
   assert.equal(canEditCheckoutRouting(cashier), false);
   assert.equal(canEditCheckoutRouting(manager), true);
   assert.equal(canSendCheckoutFolio(manual, [], canEditCheckoutRouting(cashier)), false);
   assert.equal(canSendCheckoutFolio(manual, [], canEditCheckoutRouting(manager)), true);
   assert.equal(canSendCheckoutFolio({...manual, room_charge_guest_label:' '}, [], true), false);
+  assert.equal(canSendCheckoutFolio({...manual, room_charge_note:' '}, [], true), false);
+  assert.equal(canSendCheckoutFolio({...manual, room_charge_booking_date:' '}, [], true), false);
   assert.equal(canSendCheckoutFolio({tender_type:'cash'}, [], false), true);
 });
