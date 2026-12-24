@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from 'react';
+import { useCurrentUser } from '../../lib/useCurrentUser';
 import {
   createInHouseBooking,
   fetchInHouseBookings,
@@ -70,6 +71,9 @@ function syncStatusFormFromRow(row) {
 }
 
 export default function RoomChargesPage() {
+  const { can } = useCurrentUser();
+  const canVerifyBooking = can('room_charges.verify_booking');
+  const canPostSettlement = can('room_charges.post_settlement');
   const [queue, setQueue] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -149,7 +153,7 @@ export default function RoomChargesPage() {
 
   async function handleStatusSubmit(event) {
     event.preventDefault();
-    if (!selected?.id) return;
+    if (!selected?.id || !canPostSettlement) return;
     setError('');
     setNotice('');
     try {
@@ -162,7 +166,7 @@ export default function RoomChargesPage() {
         payload.beds24_posting_reference = statusForm.beds24_posting_reference;
       }
       if (isSettlementStatus) {
-        payload.payment_date = statusForm.payment_date || todayISO();
+        payload.payment_date = statusForm.payment_date;
         payload.later_payment_status = statusForm.later_payment_status || 'settled';
       }
       if (isRejectedStatus) {
@@ -314,7 +318,7 @@ export default function RoomChargesPage() {
                   </button>
                 );
               })}
-              {!queueRows.length && <div className="empty-state"><strong>No room charges found</strong><span>Refresh the PMS feed, change the stay date, or add a manual booking below.</span><button type="button" className="secondary" onClick={() => loadData()}>Refresh PMS data</button></div>}
+              {!queueRows.length && <div className="empty-state"><strong>No room charges found</strong><span>Refresh the PMS feed, change the stay date, or ask Reception to verify.</span><button type="button" className="secondary" onClick={() => loadData()}>Refresh PMS data</button></div>}
             </div>
           </div>
 
@@ -358,7 +362,7 @@ export default function RoomChargesPage() {
                   </div>
                 </div>
 
-                <form className="form-stack" onSubmit={handleStatusSubmit}>
+                {canPostSettlement ? <form className="form-stack" onSubmit={handleStatusSubmit}>
                   <div className={`card status-guidance ${statusTone(selectedStatus)}`}>
                     <strong>{roomChargeStatusMeta(selectedStatus).label}</strong>
                     <div className="small muted">{STATUS_HELP[selectedStatus] || 'Choose the next front-desk status for this room charge.'}</div>
@@ -366,7 +370,7 @@ export default function RoomChargesPage() {
                   <div className="form-grid">
                     <label className="field">
                       New Status
-                      <select value={statusForm.posting_status} disabled={isFinalSelectedStatus} onChange={(e) => setStatusForm((prev) => ({ ...prev, posting_status: e.target.value }))}>
+                      <select value={statusForm.posting_status} disabled={isFinalSelectedStatus} onChange={(e) => setStatusForm((prev) => ({ ...prev, posting_status: e.target.value, ...(e.target.value === 'settled_at_frontdesk' ? { payment_date: '', note: '', later_payment_status: 'settled' } : {}) }))}>
                         {statusOptions.map((status) => <option key={status} value={status}>{roomChargeStatusMeta(status).label}</option>)}
                       </select>
                     </label>
@@ -380,15 +384,11 @@ export default function RoomChargesPage() {
                       <>
                         <label className="field">
                           Later Payment Status
-                          <select value={statusForm.later_payment_status || 'settled'} onChange={(e) => setStatusForm((prev) => ({ ...prev, later_payment_status: e.target.value }))}>
-                            <option value="settled">Settled</option>
-                            <option value="pending">Pending follow-up</option>
-                            <option value="disputed">Disputed after posting</option>
-                          </select>
+                          <input readOnly value="Settled" />
                         </label>
                         <label className="field">
                           Payment Date
-                          <input type="date" value={statusForm.payment_date} onChange={(e) => setStatusForm((prev) => ({ ...prev, payment_date: e.target.value }))} placeholder={todayISO()} />
+                          <input required type="date" value={statusForm.payment_date} onChange={(e) => setStatusForm((prev) => ({ ...prev, payment_date: e.target.value }))} placeholder={todayISO()} />
                         </label>
                       </>
                     )}
@@ -404,8 +404,8 @@ export default function RoomChargesPage() {
                     )}
                   </div>
                   <label className="field">
-                    {isWrittenOffStatus ? 'Write-off Note' : 'Posting Note'}
-                    <textarea value={statusForm.note} onChange={(e) => setStatusForm((prev) => ({ ...prev, note: e.target.value }))} placeholder={isWrittenOffStatus ? 'Manager approval reason and write-off detail' : 'Front-desk note, posting detail, or follow-up'} />
+                    {isSettlementStatus ? 'Payment reference / note (required)' : isWrittenOffStatus ? 'Write-off Note' : 'Posting Note'}
+                    <textarea required={isSettlementStatus} value={statusForm.note} onChange={(e) => setStatusForm((prev) => ({ ...prev, note: e.target.value }))} placeholder={isWrittenOffStatus ? 'Manager approval reason and write-off detail' : 'Front-desk note, posting detail, or follow-up'} />
                   </label>
                   {isDisputedStatus && (
                     <label className="field">
@@ -416,11 +416,11 @@ export default function RoomChargesPage() {
                   <div className="row wrap">
                     <button type="submit" className="primary" disabled={isFinalSelectedStatus}>Update Status</button>
                     {statusOptions.includes('posted_to_beds24') && <button type="button" className="secondary" onClick={() => setStatusForm((prev) => ({ ...prev, posting_status: 'posted_to_beds24', later_payment_status: '', payment_date: '' }))}>Mark Posted Manually</button>}
-                    {statusOptions.includes('settled_at_frontdesk') && <button type="button" className="secondary" onClick={() => setStatusForm((prev) => ({ ...prev, posting_status: 'settled_at_frontdesk', later_payment_status: prev.later_payment_status || 'settled', payment_date: prev.payment_date || todayISO() }))}>Mark as Settled</button>}
+                    {statusOptions.includes('settled_at_frontdesk') && <button type="button" className="secondary" onClick={() => setStatusForm((prev) => ({ ...prev, posting_status: 'settled_at_frontdesk', later_payment_status: 'settled', payment_date: '', note: '' }))}>Mark as Settled</button>}
                     {statusOptions.includes('disputed') && <button type="button" className="secondary" onClick={() => setStatusForm((prev) => ({ ...prev, posting_status: 'disputed', later_payment_status: '', payment_date: '' }))}>Flag as Disputed</button>}
                     {isFinalSelectedStatus && <span className="small muted">Final status. Manager reopen is not enabled for this queue.</span>}
                   </div>
-                </form>
+                </form> : <p className="muted">Only Reception or an authorized supervisor can confirm posting and payment.</p>}
               </div>
             )}
           </div>
@@ -431,7 +431,7 @@ export default function RoomChargesPage() {
         <div className="toolbar">
           <div>
             <h2>In-House Booking Snapshot</h2>
-            <p className="muted">Cleaner picker for café and front-desk teams when the live PMS lookup is not available.</p>
+            <p className="muted">Verified room and guest details for room charges.</p>
           </div>
           <div className="row wrap">
             <input value={bookingSearch} onChange={(e) => setBookingSearch(e.target.value)} placeholder="Search room / guest / Beds24 ID" />
@@ -439,8 +439,8 @@ export default function RoomChargesPage() {
           </div>
         </div>
 
-        <div className="two-column-layout" style={{ marginTop: 14 }}>
-          <details className="card admin-create-disclosure" open={!!editingBookingId}>
+        <div className={canVerifyBooking ? "two-column-layout" : "stack"} style={{ marginTop: 14 }}>
+          {canVerifyBooking ? <details className="card admin-create-disclosure" open={!!editingBookingId}>
             <summary><span><strong>{editingBookingId ? 'Edit manual booking' : 'Add manual booking'}</strong><small>Use only when the live reservation lookup is unavailable</small></span><span className="summary-action">{editingBookingId ? 'Editing' : 'Open form'}</span></summary>
             <form className="form-stack" onSubmit={handleBookingSubmit}>
             {editingBookingId && <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="secondary" onClick={() => { setBookingForm(emptyBooking); setEditingBookingId(null); }}>Cancel Edit</button></div>}
@@ -463,7 +463,7 @@ export default function RoomChargesPage() {
             </details>
             <div className="row wrap"><button type="submit" className="primary" disabled={!canSaveBooking}>{editingBookingId ? 'Update Snapshot' : 'Add Snapshot'}</button></div>
             </form>
-          </details>
+          </details> : <p className="muted">No matching guest? Ask Reception to confirm before charging.</p>}
 
           <div className="card">
             <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -481,7 +481,7 @@ export default function RoomChargesPage() {
                     </div>
                     <div className="small muted">{row.arrival_date || '-'} to {row.departure_date || '-'} · Beds24 ID: {row.beds24_booking_id || '-'}</div>
                   </div>
-                  <button type="button" className="secondary" onClick={() => prepareBookingEdit(row)}>Edit</button>
+                  {canVerifyBooking && <button type="button" className="secondary" onClick={() => prepareBookingEdit(row)}>Edit</button>}
                 </div>
               ))}
               {!filteredBookings.length && <div className="muted">No snapshot bookings saved for this date yet.</div>}

@@ -270,3 +270,10 @@ button.secondary:hover,.button-link.secondary:hover,.secondary-link:hover,
     background: #6550c9; color: #fff; border-radius: 13px; font-weight: 650;
   }
 }
+
+/* A small sales strip uses the existing recorded order-day summary. */
+.pos-sales-indicators { gap:10px; }
+.pos-sales-indicators .dashboard-stat { min-height:78px; padding:11px 13px; }
+.pos-sales-indicators .dashboard-stat > div { min-width:0; }
+.pos-sales-indicators .dashboard-stat strong { font-size:clamp(17px,2vw,24px); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.pos-sales-indicators .dashboard-stat span { font-size:11px; line-height:1.3; }

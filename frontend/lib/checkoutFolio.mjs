@@ -32,5 +32,5 @@ export function selectedCheckoutFolio(row, rows) {
 export function canSendCheckoutFolio(row, rows, supervisor) {
   if (row.tender_type !== 'room_charge') return true;
   if (row.room_charge_booking_snapshot_id) return Boolean(selectedCheckoutFolio(row, rows));
-  return Boolean(supervisor && row.manual_folio && normalize(row.room_charge_room_number) && normalize(row.room_charge_guest_label));
+  return Boolean(supervisor && row.manual_folio && normalize(row.room_charge_room_number) && normalize(row.room_charge_guest_label) && normalize(row.room_charge_booking_date) && normalize(row.room_charge_note));
 }
