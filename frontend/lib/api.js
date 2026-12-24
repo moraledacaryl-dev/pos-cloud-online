@@ -222,7 +222,11 @@ export const createOrder = async (payload) => {
   return request('/orders', { method: 'POST', body: JSON.stringify(secured) });
 };
 export const updateOrder = async (id, payload) => {
-  const secured = await payloadWithManagerApproval(payload, { approvalType: 'discount', entityType: 'order', entityId: id, reason: 'Discounted order update' });
+  // The register belongs to the original saved order, not its editable fields.
+  // Authorize and submit precisely the same update payload.
+  const update = { ...(payload || {}) };
+  delete update.register_session_id;
+  const secured = await payloadWithManagerApproval(update, { approvalType: 'discount', entityType: 'order', entityId: id, reason: 'Discounted order update' });
   return request(`/orders/${id}`, { method: 'PUT', body: JSON.stringify(secured) });
 };
 export const holdOrder = (id) => request(`/orders/${id}/hold`, { method: 'POST' });
