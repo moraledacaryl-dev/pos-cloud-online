@@ -9,6 +9,7 @@ User=hiddenoasis
 Group=hiddenoasis
 WorkingDirectory=/opt/pos-cloud-online/backend
 EnvironmentFile=/etc/hiddenoasis/pos-backend.env
+EnvironmentFile=-/etc/hiddenoasis/pos-breakfast.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/pos-cloud-online/backend/.venv/bin/python -m app.workers.sync_worker
 Restart=always
