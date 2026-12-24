@@ -35,21 +35,22 @@ def setup():
         db.add(reg);db.flush()
         sess=RegisterSession(register_id=reg.id,session_code='FIXTURE',business_date=today_iso(),status='open')
         db.add(sess)
-        meal=CatalogItem(menu_item_name='Pancake',display_name='Pancake',category_name='Breakfast',module_slug='breakfast',prep_station='kitchen',price=Decimal('350'),sku_code='BF1',modifier_groups_json=json.dumps([{'id':'upgrade','mode':'single','options':[{'label':'Bacon','price_delta':'55'}]}]))
+        meal=CatalogItem(menu_item_name='Pancake',display_name='Pancake',category_name='All-Day Breakfast',module_slug='restaurant',prep_station='kitchen',price=Decimal('350'),sku_code='BF1',modifier_groups_json=json.dumps([{'id':'upgrade','mode':'single','options':[{'label':'Bacon','price_delta':'55'}]}]))
         extra=CatalogItem(menu_item_name='Coffee',display_name='Coffee',category_name='Drinks',prep_station='bar',price=Decimal('90'),sku_code='COF1')
         db.add_all([meal,extra]);db.commit();yield db,sess.id,meal.id,extra.id
     engine.dispose()
 
 def gateway(path,body):
     if path=='reserve':
-        ch=[{**x,'base_price':0 if x['charge_kind']=='included' else 200} for x in body['choices']]
-        return {'reservation_id':body['client_request_id'],'booking_id':body['booking_id'],'service_date':body['service_date'],'choices':ch,'extras':body['extras'],'base_total':sum(x['base_price'] for x in ch),'booking_key':'accounting:7','room_name':'Room 101','state':'reserved'}
+        price=Decimal(body['expected_additional_price'] or '200.00')
+        ch=[{**x,'base_price':format(Decimal('0.00') if x['charge_kind']=='included' else price,'f')} for x in body['choices']]
+        return {'reservation_id':body['client_request_id'],'booking_id':body['booking_id'],'service_date':body['service_date'],'choices':ch,'extras':body['extras'],'base_total':format(sum((Decimal(x['base_price']) for x in ch),Decimal('0.00')),'f'),'additional_price_snapshot':format(price,'f'),'booking_key':'accounting:7','room_name':'Room 101','state':'reserved'}
     return {'state':'linked','pos_order_uuid':body['pos_order_uuid']}
 
-def build(sid,meal,extra=None,*,included_only=False):
+def build(sid,meal,extra=None,*,included_only=False,quote='200.00'):
     ch=[{'guest_slot':1,'charge_kind':'included','catalog_item_id':meal,'note':'No butter'}]
     if not included_only: ch.append({'guest_slot':3,'charge_kind':'additional','catalog_item_id':meal,'note':'No sugar','modifiers':[{'id':'upgrade','labels':['Bacon']}]})
-    return BreakfastCreate(client_request_id=str(uuid.uuid4()),register_session_id=sid,booking_id=7,service_date=today_iso(),choices=ch,extras=[{'catalog_item_id':extra,'quantity':1}] if extra else [])
+    return BreakfastCreate(client_request_id=str(uuid.uuid4()),register_session_id=sid,booking_id=7,service_date=today_iso(),expected_additional_price=quote,choices=ch,extras=[{'catalog_item_id':extra,'quantity':1}] if extra else [])
 
 def test_included_and_additional_plus_extra_exact_prices_and_pos_only(setup):
     db,sid,meal,extra=setup;p=build(sid,meal,extra)
@@ -174,3 +175,66 @@ def test_kitchen_and_bar_guest_notes_without_booking_identity_or_prices(setup):
     db.rollback()
     assert list_kitchen_lines(db,'kitchen')[0]['note']=='Guest 1 · No butter'
     assert db.query(SyncOutboxEvent).filter_by(event_type='inventory.sale_completed').count()==0
+
+
+def test_dynamic_owner_price_and_snapshot_tamper_rejected(setup):
+    db,sid,meal,extra=setup
+    p=build(sid,meal,extra,quote='235.50')
+    def tamper(path,body):
+        answer=gateway(path,body)
+        if path=='reserve':answer['choices'][1]['base_price']='200.00'
+        return answer
+    with pytest.raises(BreakfastUnavailable,match='could not be verified'):
+        create_breakfast_order(db,p,21,gateway=tamper)
+    db.rollback();assert db.query(PosOrder).count()==0
+    o=create_breakfast_order(db,p,21,gateway=gateway)
+    assert o['total_amount']==Decimal('380.50')
+    assert [x['unit_price'] for x in o['lines']]==[Decimal('0'),Decimal('290.50'),Decimal('90')]
+    assert create_breakfast_order(db,p,21,gateway=gateway)['id']==o['id']
+    assert db.query(PosOrder).count()==1 and db.query(PosOrderPayment).count()==0
+
+
+@pytest.mark.parametrize('tender', ['gcash','card','bank_transfer'])
+def test_breakfast_online_tender_requires_reference_and_settles_once(setup,tender):
+    db,sid,meal,extra=setup;p=build(sid,meal,quote='235.50')
+    o=create_breakfast_order(db,p,21,gateway=gateway);total=o['total_amount']
+    def payload(ref):return OrderPayPayload(payments=[OrderPaymentCreate(tender_type=tender,amount_applied=total,accounting_financial_account_id=2,reference_no=ref)])
+    with pytest.raises(ValueError):pay_order(db,o['id'],payload(None),user_id=21)
+    db.rollback();assert db.query(PosOrderPayment).count()==0
+    paid=pay_order(db,o['id'],payload('SYNTHETIC-REF'),user_id=21,commit=False)
+    enqueue_inventory_event(db,paid,'sale_completed',commit=False);db.commit()
+    assert paid['status']=='paid' and db.query(PosOrderPayment).count()==1 and db.query(CashMovement).count()==0
+    assert db.query(SyncOutboxEvent).filter_by(event_type='inventory.sale_completed').count()==1
+    assert db.query(SyncOutboxEvent).filter_by(event_type='order.finalized').count()==1
+    with pytest.raises(ValueError,match='cannot be paid'):pay_order(db,o['id'],payload('SYNTHETIC-REF'),user_id=21)
+    db.rollback();assert db.query(PosOrderPayment).count()==1
+
+
+def test_http_stale_quote_conflict_translated_to_safe_expected_error(monkeypatch):
+    from app.services import breakfast_orders
+    class Response:
+        status_code=409
+        def json(self):return {'detail':{'code':'breakfast_quote_changed','message':'Synthetic no reservation'}}
+    class Client:
+        def __init__(self,*a,**kw):pass
+        def __enter__(self):return self
+        def __exit__(self,*a):pass
+        def request(self,*a,**kw):return Response()
+    monkeypatch.setattr(breakfast_orders,'config',lambda:('http://127.0.0.1:8000','synthetic-key'))
+    monkeypatch.setattr(breakfast_orders.httpx,'Client',Client)
+    with pytest.raises(breakfast_orders.BreakfastQuoteChanged,match='No reservation was created'):
+        breakfast_orders.call('reserve',{})
+
+
+def test_exact_live_all_day_breakfast_category_not_fuzzy(setup):
+    from app.services.breakfast_orders import list_choices
+    db,sid,meal,extra=setup
+    eligible=db.get(CatalogItem,meal);assert eligible.category_name=='All-Day Breakfast' and eligible.module_slug=='restaurant'
+    assert next(row for row in list_choices(db) if row['catalog_item_id']==meal)['breakfast'] is True
+    other=CatalogItem(menu_item_name='Breakfast special unrelated',display_name='Breakfast special unrelated',category_name='Breakfast Specials',module_slug='restaurant',prep_station='kitchen',price=Decimal('115'),sku_code='UNRELATED')
+    db.add(other);db.commit()
+    assert next(row for row in list_choices(db) if row['catalog_item_id']==other.id)['breakfast'] is False
+    with pytest.raises(ValueError,match='verified Breakfast menu item'):
+        create_breakfast_order(db,build(sid,other.id,included_only=True),21,gateway=gateway)
+    db.rollback();assert db.query(PosOrder).count()==0
+    assert create_breakfast_order(db,build(sid,meal,included_only=True),21,gateway=gateway)['total_amount']==0
