@@ -1,6 +1,6 @@
 # POS Training — trainer guide
 
-This is a separate practice application building the POS screens reviewed at source revision `697a44cd7b01154b17e346aeeb5b78b11630859e`. It uses the actual POS screens and business rules with fictional records. It does not contact Accounting, Inventory, Operations, Beds24 or payment services. Normal integration health is a labelled training fixture; it is not a live connectivity result. Kitchen refreshes use a participant-bound local stream.
+This is a separate practice application building the POS screens reviewed at source revision `446e464a71793cf5f5b5777edc98b77c1e549a3a`. It uses the actual POS screens and business rules with fictional records. It does not contact Accounting, Inventory, Operations, Beds24 or payment services. Normal integration health is a labelled training fixture; it is not a live connectivity result. Kitchen refreshes use a participant-bound local stream.
 
 ## Set up the computer
 
@@ -12,7 +12,7 @@ These packages follow the existing unsigned training distribution. Mac builds us
 
 The employee creates a practice name, passcode and duty profile. Use **Cashier**, **Kitchen & bar**, or **Shift supervisor**. A training duty changes only the fictional practice permissions; it does not grant live access.
 
-There are 44 lessons across ten sections. The employee sees only the assigned duty's lessons. Practical lessons have guided practice, another attempt with help available, and an independent task. Short knowledge checks are completed once. New attempts use fresh fictional records and references. Lessons include knowledge checks as well as practical POS tasks; they are identified separately in the course results.
+There are 45 lessons across ten sections. The employee sees only the assigned duty's lessons. Practical lessons have guided practice, another attempt with help available, and an independent task. Short knowledge checks are completed once. New attempts use fresh fictional records and references. Lessons include knowledge checks as well as practical POS tasks; they are identified separately in the course results.
 
 The steps do not grant a pass. Practical tasks are checked against saved source POS records: item, quantity, table, guest, payment, references, refund, drawer or station status as applicable. An independent attempt completed after requesting steps is recorded as **Completed with help**, and needs a fresh independent pass. Earlier attempts stay in history.
 

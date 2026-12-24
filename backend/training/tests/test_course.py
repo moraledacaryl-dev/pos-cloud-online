@@ -425,3 +425,42 @@ def test_ticket_recipe_uses_fictional_training_card(training):
     assert card["recipe_version"] == "Fictional practice card"
     assert card["prep_yield"] == "8 practice portions"
     assert ok(client.get("/api/recipes/ticket/999999")) == {"availability": "unlinked"}
+
+
+def test_candidate_verified_booking_and_dashboard_read(training):
+    app, client, _ = training
+    enrol(client, "cashier", name="Candidate cashier")
+    assert client.post("/api/training/start", json={"lesson":"daily-indicators","mode":"review"}).status_code == 403
+    attempt = begin(client,"room-charge")
+    f = fixture(app,client)
+    # Candidate API now rechecks selected current booking, not just the picker.
+    p=dict(tender_type="room_charge",amount_applied=f["total"],room_charge_room_number=f["room"],
+           room_charge_guest_label="Wrong Guest",room_charge_booking_snapshot_id=1,
+           room_charge_booking_date=f["date"],room_charge_service_date=f["date"],room_charge_service_type="room_service")
+    res=client.post(f"/api/orders/{f['order']}/pay",json={"payments":[p]})
+    assert res.status_code==400,res.text
+    solve(app,client,attempt)
+    enrol(client,"manager",name="Candidate supervisor")
+    attempt=begin(client,"daily-indicators","review")
+    answer(client,attempt)
+    assert ok(client.post("/api/training/check",json={}))["status"]=="active"
+    overview=ok(client.get("/api/dashboard/summary"))
+    assert overview["z_report"]["order_count"]==1
+    solve(app,client,attempt)
+
+
+def test_candidate_kitchen_recall_in_actual_training_sample(training):
+    app,client,_=training
+    enrol(client,"kitchen",name="Candidate cook")
+    attempt=begin(client,"serve")
+    f=fixture(app,client)
+    path=f"/api/kitchen/lines/{f['line']}/status"
+    ok(client.post(path,json={"kitchen_status":"in_progress"}))
+    ok(client.post(path,json={"kitchen_status":"ready"}))
+    recalled=ok(client.post(path,json={"kitchen_status":"in_progress"}))
+    assert recalled["ready_quantity"]==0 and recalled["item_readiness"]=="not_ready"
+    ok(client.post(path,json={"kitchen_status":"ready"}))
+    ok(client.post(path,json={"kitchen_status":"served"}))
+    assert client.post(path,json={"kitchen_status":"ready"}).status_code==400
+    answer(client,attempt)
+    assert ok(client.post("/api/training/check",json={}))["status"]=="passed"

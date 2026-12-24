@@ -47,7 +47,7 @@ def start():
                 course = json.load(response)
             assert (
                 course["environment"] == "isolated-training"
-                and len(course["lessons"]) == 44
+                and len(course["lessons"]) == 45
             )
             return process
         except OSError:

@@ -17,7 +17,7 @@ sys.path.insert(0, str(root / "backend"))
 from training.curriculum import LESSONS, SOURCE, VERSION
 
 assert SOURCE == contract["production_commit"]
-assert len({l["id"] for l in LESSONS}) == len(LESSONS) == 44
+assert len({l["id"] for l in LESSONS}) == len(LESSONS) == 45
 for lesson in LESSONS:
     assert len(lesson["steps"]) >= 3 and lesson["correct"] not in lesson["wrong"]
     assert len({lesson["correct"], *lesson["wrong"]}) == 3

@@ -1,15 +1,15 @@
-from app.models.entities import Permission, User, UserPermissionOverride, RoomChargePosting, PosOrderPayment
+from app.models.entities import Permission, PosOrderPayment, RoomChargePosting, User, UserPermissionOverride
 from app.services.auth_service import hash_password
-from tests.test_discount_approval_wire_payload import seed_order_context, browser_payload
+from tests.test_discount_approval_wire_payload import browser_payload, seed_order_context
 from tests.test_staff_password_change import OWNER, bearer, login
 from tests.test_staff_password_change import synthetic as _synthetic_fixture
+
 synthetic = _synthetic_fixture
 BOOKINGS = '/api/room-charges/in-house-bookings'
 
 def test_verified_room_charge_requires_independent_authorization_and_identity(synthetic):
     client, factory, cashier, item, sid = seed_order_context(synthetic)
     assert client.get('/api/auth/me',headers=cashier).json()['role']=='cashier'
-    owner = bearer(login(client,'test-owner',OWNER).json())
     with factory() as db:
         for username, role in [('audit-manager','manager'), ('audit-reception','cashier')]:
             user=User(username=username, role=role, full_name=username, is_active=True, hashed_password=hash_password(OWNER))
