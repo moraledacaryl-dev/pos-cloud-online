@@ -5,6 +5,7 @@ import { canAccess } from './permissions';
 export const ROUTE_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', title: 'Dashboard', subtitle: 'Live sales, sessions, drawer, and sync snapshot', permissionsAny: ['dashboard.view'], group: 'Main' },
   { href: '/pos', label: 'POS', title: 'POS Terminal', subtitle: 'Order taking, split payments, and cashier flow', permissionsAny: ['pos.use'], group: 'Main' },
+  { href: '/breakfast', label: 'Breakfast', title: 'Room Breakfast', subtitle: 'Confirmed guest meals and additional breakfast charges', permissionsAny: ['orders.manage'], group: 'Main' },
   { href: '/kitchen', label: 'Kitchen', title: 'Kitchen', subtitle: 'One KDS for active work, held items, ready orders, stations, and all-day totals', permissionsAny: ['kitchen.view'], group: 'Main' },
   { href: '/kitchen-board', label: 'Kitchen Board', title: 'Kitchen', subtitle: 'One KDS for active work, held items, ready orders, stations, and all-day totals', permissionsAny: ['kitchen.view'], group: 'Main', hidden: true },
   { href: '/bar', label: 'Bar', title: 'Kitchen', subtitle: 'Bar station view inside the unified KDS', permissionsAny: ['kitchen.view'], group: 'Main', hidden: true },

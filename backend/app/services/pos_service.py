@@ -343,7 +343,7 @@ def _order_settlement_state(row: PosOrder) -> str:
     total_amount = _money(row.total_amount)
     covered_amount = _money(immediate_amount + folio_pending_amount)
     if total_amount <= 0 and covered_amount <= 0:
-        return 'unpaid'
+        return 'included_breakfast' if row.breakfast_reservation_id and row.status=='paid' else 'unpaid'
     if folio_pending_amount > Decimal('0.009') and immediate_amount > Decimal('0.009'):
         return 'mixed_with_folio_pending'
     if folio_pending_amount > Decimal('0.009'):
@@ -865,6 +865,8 @@ def _serialize_order(row: PosOrder, include_lines: bool = True, db: Session | No
         'business_date': row.business_date,
         'order_type': row.order_type,
         'source_channel': row.source_channel,
+        'breakfast_reservation_id': row.breakfast_reservation_id,
+        'breakfast_booking_key': row.breakfast_booking_key,
         'guest_name': row.guest_name,
         'service_area': row.service_area,
         'table_label': row.table_label,
@@ -1421,7 +1423,9 @@ def lock_order_creation_session(db,payload):
     return db.query(RegisterSession).options(selectinload(RegisterSession.register)).filter(RegisterSession.id == int(payload.register_session_id)).with_for_update().populate_existing().first()
 
 
-def create_order(db: Session, payload: OrderCreate, user_id: int | None = None):
+def create_order(db: Session, payload: OrderCreate, user_id: int | None = None, *, breakfast_authorization=None):
+    if (payload.source_channel == "canonical_breakfast") != bool(breakfast_authorization):
+        raise ValueError("Breakfast pricing requires an Accounting-authorized reservation.")
     replay = find_order_creation_replay(db,payload,user_id)
     if replay is not None:
         return replay
@@ -1443,6 +1447,8 @@ def create_order(db: Session, payload: OrderCreate, user_id: int | None = None):
     row = PosOrder(
         order_uuid=request_uuid or str(uuid.uuid4()),
         creation_payload_digest=digest,
+        breakfast_reservation_id=breakfast_authorization.get("reservation_id") if breakfast_authorization else None,
+        breakfast_booking_key=breakfast_authorization.get("booking_key") if breakfast_authorization else None,
         order_no=f'PENDING-{uuid.uuid4()}',
         register_session_id=session.id,
         register_id=session.register_id,
@@ -1468,8 +1474,22 @@ def create_order(db: Session, payload: OrderCreate, user_id: int | None = None):
             return replay
         raise
     row.order_no = _order_no_from_id(row.id, session.business_date)
-    _rebuild_order_lines(db, row, payload.lines)
+    _rebuild_order_lines(db, row, payload.lines, breakfast_authorization=breakfast_authorization)
     db.add(row)
+    if breakfast_authorization:
+        from app.services.breakfast_orders import enqueue_link
+        enqueue_link(db,row)
+        if _money(row.total_amount)==0:
+            # Included-only meals need no fake tender or accounting cash movement.
+            row.status='paid'
+            row.primary_tender='included_breakfast'
+            row.paid_amount=Decimal('0')
+            row.balance_due=Decimal('0')
+            db.flush()
+            snapshot=_serialize_order(row,include_lines=True,db=db)
+            create_outbox_event(db,aggregate_type='order',aggregate_id=row.id,event_type='order.finalized',payload=snapshot)
+            from app.services.inventory_integration import enqueue_inventory_event
+            enqueue_inventory_event(db,snapshot,'sale_completed',commit=False)
     if float(row.discount_amount or 0) > 0:
         _record_approval(db, approval_type='discount', entity_type='order', entity_id=row.id, requested_by_user_id=user_id, approved_by_user_id=getattr(payload, 'approved_by_user_id', None), requested_reason='Order discount applied', request_details={'order_id': row.id, 'order_no': row.order_no, 'discount_amount': row.discount_amount}, required=True, commit=False)
     _audit_event(db, action='order.created', entity_type='order', entity_id=row.id, user_id=user_id, details={'order_id': row.id, 'order_no': row.order_no, 'status': row.status, 'total_amount': row.total_amount, 'discount_amount': row.discount_amount}, commit=False)
@@ -1479,7 +1499,7 @@ def create_order(db: Session, payload: OrderCreate, user_id: int | None = None):
     return _serialize_order(row, include_lines=True, db=db)
 
 
-def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads):
+def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads, *, breakfast_authorization=None):
     """Validate catalog availability under row locks before replacing order lines.
 
     An item already accepted on this order can be retained or reduced after it
@@ -1539,7 +1559,7 @@ def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads):
     # Avoid one SystemSetting query per conditional-priced order line.
     pricing_rules = None
     has_qualifying_drink = any(c.pricing_role == 'drink' for c in payload_catalog)
-    for item in requested_lines:
+    for item_index, item in enumerate(requested_lines):
         catalog_item_id = getattr(item, 'catalog_item_id', None)
         if catalog_item_id is None and isinstance(item, dict):
             catalog_item_id = item.get('catalog_item_id')
@@ -1570,6 +1590,14 @@ def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads):
             catalog.modifier_groups_json,
             requested_modifiers,
         )
+        if breakfast_authorization and item_index < len(breakfast_authorization['choices']):
+            choice=breakfast_authorization['choices'][item_index]
+            if (choice['catalog_item_id']!=catalog.id or qty!=1 or choice['base_price'] not in {0,200}
+                or modifier_total<0 or tax_rate or service_rate):
+                raise ValueError('Breakfast meal pricing or catalog setup changed. Reconcile the original reservation.')
+            if not (str(catalog.module_slug or '').casefold()=='breakfast' or str(catalog.category_name or '').strip().casefold()=='breakfast'):
+                raise ValueError('Breakfast reservation requires an eligible Breakfast menu item.')
+            qualified_pastry_price=Decimal(choice['base_price'])
         expected_unit_price = _validated_money(
             qualified_pastry_price + modifier_total,
             f'{catalog.display_name} unit price',
@@ -1688,6 +1716,8 @@ def update_order(db: Session, order_id: int, payload: OrderUpdate, user_id: int 
     # Recheck the canonical state policy under the locked row: the API's
     # unlocked preflight is advisory and direct callers must be equally safe.
     assert_order_action(row.status, 'edit')
+    if row.breakfast_reservation_id or payload.source_channel == 'canonical_breakfast':
+        raise ValueError('Breakfast order pricing is fixed by its reservation; ask a supervisor to reconcile corrections.')
     data = payload.model_dump(exclude_unset=True)
     line_payloads = data.pop('lines', None)
     approved_by_user_id = data.pop('approved_by_user_id', None)
@@ -2000,6 +2030,7 @@ def merge_order_table(db: Session, order_id: int, target_table_label: str, targe
     source = db.query(PosOrder).options(selectinload(PosOrder.lines), selectinload(PosOrder.payments), selectinload(PosOrder.refunds)).filter(PosOrder.id == int(order_id)).with_for_update().first()
     if not source:
         raise ValueError('Order not found.')
+    if source.breakfast_reservation_id:raise ValueError('Breakfast reservations cannot merge with another ticket.')
     if source.status not in ACTIVE_TABLE_ORDER_STATUSES:
         raise ValueError('Only active unpaid table orders can be merged.')
     if source.status == 'folio_pending' or float(source.paid_amount or 0) > 0 or source.payments:
@@ -2021,6 +2052,7 @@ def merge_order_table(db: Session, order_id: int, target_table_label: str, targe
     if not target:
         area_label = f'{target_area} · ' if target_area else ''
         raise ValueError(f'Table {area_label}{target_label or "(blank)"} does not have an active order to merge into.')
+    if target.breakfast_reservation_id:raise ValueError('Breakfast reservations cannot merge with another ticket.')
     if target.register_session_id != source.register_session_id:
         raise ValueError('Orders must be in the same register session before merging.')
 
@@ -2137,6 +2169,16 @@ def pay_order(db: Session, order_id: int, payload: OrderPayPayload, user_id: int
             raise ValueError(meta['validation_error'])
 
         if tender == 'room_charge':
+            if row.breakfast_reservation_id:
+                snap=db.query(InHouseBookingSnapshot).filter_by(id=payment.room_charge_booking_snapshot_id).with_for_update().first()
+                if (not snap or snap.source!='accounting_booking_sync' or not snap.is_active or snap.stay_date!=row.business_date
+                    or snap.beds24_booking_id!=row.breakfast_booking_key):
+                    raise ValueError('Breakfast room charge requires the same verified booking as the breakfast reservation.')
+                if (payment.room_charge_beds24_booking_id not in (None, '', snap.beds24_booking_id)
+                    or payment.room_charge_room_number not in (None, '', snap.room_number)
+                    or payment.room_charge_booking_date not in (None, '', snap.stay_date)
+                    or payment.room_charge_service_date not in (None, '', row.business_date)):
+                    raise ValueError('Breakfast room charge details cannot override the verified booking.')
             amount_received = _money(payment.amount_received)
             change_given = Decimal('0')
             payment_account_id = None
@@ -2507,6 +2549,8 @@ def void_order(db: Session, order_id: int, reason: str, user_id: int | None = No
     row = db.query(PosOrder).options(selectinload(PosOrder.payments), selectinload(PosOrder.register), selectinload(PosOrder.lines), selectinload(PosOrder.cashier)).filter(PosOrder.id == int(order_id)).with_for_update().populate_existing().first()
     if not row:
         raise ValueError('Order not found.')
+    if row.breakfast_reservation_id and any(line.kitchen_status in {'acknowledged','in_progress','ready','served'} or line.prep_started_at_text or line.ready_at_text or line.served_at_text for line in row.lines):
+        raise ValueError('Kitchen has started this breakfast. Use a manager-reviewed refund/correction; do not reverse the physical meal or release the guest slot.')
     if row.status == 'voided':
         raise ValueError('Order is already voided.')
     # Do not void merged, refunded, cancelled or closed records through a

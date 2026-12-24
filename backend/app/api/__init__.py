@@ -39,3 +39,6 @@ api_router.include_router(system_settings_router, prefix='/system-settings', tag
 api_router.include_router(seed_router, prefix='/seed', tags=['seed'])
 api_router.include_router(audit_router, prefix='/audit', tags=['audit'])
 api_router.include_router(approvals_router, prefix='/approvals', tags=['approvals'])
+
+from app.api.breakfast import router as breakfast_router
+api_router.include_router(breakfast_router,prefix='/breakfast',tags=['breakfast'])
