@@ -48,6 +48,11 @@ async def loop_forever():
                 except Exception as exc:
                     result = {'ok': False, 'error': str(exc)}
                     logger.warning('accounting outbox sync failed: %s', exc)
+                from app.services.breakfast_orders import run_link_outbox
+                try:
+                    result['breakfast_links']=run_link_outbox(db,limit=settings.sync_worker_batch_size)
+                except Exception:
+                    result['breakfast_links']={'ok':False}
                 result['inventory'] = inventory_result
                 result['operations'] = operations_result
                 result['room_charge_bookings'] = booking_result

@@ -28,11 +28,12 @@ POST_INITIAL_TABLES = {
 # later revisions must therefore be temporarily removed from that metadata during
 # a fresh bootstrap, otherwise their owning migration sees duplicate columns.
 POST_INITIAL_COLUMNS = {
-    'pos_orders': {'creation_payload_digest'},  # owned by 0015
+    'pos_orders': {'creation_payload_digest', 'breakfast_reservation_id', 'breakfast_booking_key'},  # owned by 0015 and 0016
     'users': {'must_change_password'},  # owned by 0014
     'catalog_items': {'inventory_menu_item_id', 'inventory_variant_id', 'with_drink_price', 'pricing_role', 'modifier_groups_json'},  # owned by 0011/0012
 }
 POST_INITIAL_INDEXES = {
+    'pos_orders': {'uq_pos_breakfast_reservation'},
     'catalog_items': {
         'ix_catalog_items_inventory_menu_item_id',
         'ix_catalog_items_inventory_variant_id',

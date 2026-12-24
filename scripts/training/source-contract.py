@@ -16,7 +16,18 @@ for name, expected in contract["protected_files"].items():
 sys.path.insert(0, str(root / "backend"))
 from training.curriculum import LESSONS, SOURCE, VERSION
 
+# Production course and reviewed candidate are separate; do not relabel a draft as live.
 assert SOURCE == contract["production_commit"]
+candidate = contract.get("candidate_review")
+if candidate:
+    assert candidate["state"] == "owner_review_only"
+    assert candidate["activation_confirmed"] is False
+    assert candidate["source_commit"] != SOURCE
+    draft = (root / candidate["lesson_draft"]).read_text()
+    assert "owner review only (not active)" in draft
+    for lesson_id in ("BF-RECEPTION-01", "BF-CASHIER-01", "BF-KITCHEN-01"):
+        assert lesson_id in draft and all(row["id"] != lesson_id for row in LESSONS)
+    print("Reviewed candidate only; existing employee course unchanged:", candidate["source_commit"])
 assert len({l["id"] for l in LESSONS}) == len(LESSONS) == 45
 for lesson in LESSONS:
     assert len(lesson["steps"]) >= 3 and lesson["correct"] not in lesson["wrong"]

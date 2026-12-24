@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 from app.api.approvals import router as approvals_router
 from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
+from app.api.breakfast import router as breakfast_router
 from app.api.cash import router as cash_router
 from app.api.catalog import router as catalog_router
 from app.api.customer_display import router as customer_display_router
@@ -39,3 +40,5 @@ api_router.include_router(system_settings_router, prefix='/system-settings', tag
 api_router.include_router(seed_router, prefix='/seed', tags=['seed'])
 api_router.include_router(audit_router, prefix='/audit', tags=['audit'])
 api_router.include_router(approvals_router, prefix='/approvals', tags=['approvals'])
+
+api_router.include_router(breakfast_router,prefix='/breakfast',tags=['breakfast'])

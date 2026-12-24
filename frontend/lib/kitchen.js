@@ -11,6 +11,7 @@ export function useGroupedKitchenTickets(tickets) {
         order_no: row.order_no,
         table_label: row.table_label,
         guest_name: row.guest_name,
+        is_room_breakfast: row.is_room_breakfast,
         order_type: row.order_type,
         priority: row.priority || 'normal',
         age_minutes: row.age_minutes || 0,
@@ -58,6 +59,7 @@ export function kitchenStatusLabel(status) {
 }
 
 export function sourceLabel(ticket) {
+  if (ticket.is_room_breakfast) return 'Room Breakfast';
   const labels = {
     dine_in: 'Dine-in',
     takeout: 'Takeout',

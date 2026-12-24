@@ -707,7 +707,7 @@ async def _push_room_charge_request(client: httpx.AsyncClient, base: str, config
 
 
 async def _push_order(client: httpx.AsyncClient, base: str, config: dict, payload: dict):
-    path = config.get('current_erp_pos_order_path') or '/integrations/pos/order'
+    path = '/integrations/pos-review/order' if payload.get('breakfast_reservation_id') else config.get('current_erp_pos_order_path') or '/integrations/pos/order'
     lines = [
         {
             'catalog_item_id': line.get('catalog_item_id'),
@@ -735,6 +735,7 @@ async def _push_order(client: httpx.AsyncClient, base: str, config: dict, payloa
         'channel': payload.get('order_type') or payload.get('source_channel'),
         'counterparty': payload.get('guest_name') or 'Walk-in Guest',
         'lines': lines,
+        **({'breakfast_reservation_id':payload['breakfast_reservation_id']} if payload.get('breakfast_reservation_id') else {}),
     }
     return await client.post(_join(base, path), json=mapped)
 
@@ -916,6 +917,11 @@ async def retry_outbox_event(db: Session, event_id: int) -> dict:
     integration_row = db.query(SyncOutboxEvent).filter(SyncOutboxEvent.id == event_id).first()
     if not integration_row:
         raise ValueError('Outbox event not found.')
+    if integration_row.event_type == 'breakfast.redemption.link':
+        if integration_row.status=='synced':raise ValueError('Event is already synced.')
+        from app.services.breakfast_orders import run_link_outbox
+        integration_row.status='breakfast_pending';integration_row.next_retry_at=None;db.commit()
+        return run_link_outbox(db,limit=1,event_id=event_id)
     if integration_row.event_type in INVENTORY_EVENT_TYPES.values():
         if integration_row.status == 'synced':
             raise ValueError('Event is already synced.')

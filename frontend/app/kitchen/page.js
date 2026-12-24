@@ -372,7 +372,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
               <header className="kds-ticket-header">
                 <div>
                   <h2>{ticket.order_no || `#${ticket.order_id}`}</h2>
-                  <p>{sourceLabel(ticket)} · {ticket.table_label || 'No table'} · {ticket.guest_name || 'Walk-in'}</p>
+                  <p>{sourceLabel(ticket)} · {ticket.table_label || 'No table'}{!ticket.is_room_breakfast && (' · '+(ticket.guest_name || 'Walk-in'))}</p>
                 </div>
                 <div className="kds-ticket-badges">
                   <span className={`badge ${badgeClass(ticket.priority)}`}>{ticket.priority || 'normal'}</span>
