@@ -1,7 +1,7 @@
 """Employee copy and source-backed tasks; assessment answers stay on the server."""
 
 VERSION = "2026.12.24.3"
-SOURCE = "92ead2e2d6ada49e36227dd97cdcf0bf272c49bc"
+SOURCE = "615f1161c654a43856f3def3a4ff5e0bd8db7ccc"
 ROLES = {"cashier": "Cashier", "kitchen": "Kitchen", "cafe": "Café / barista", "manager": "Shift supervisor"}
 MODULES = {
     "A": "Start your shift",
@@ -342,7 +342,7 @@ lesson(
         "Check the order is pending folio, rather than collected cash.",
     ],
     "A room charge is a guest balance. It does not add cash to your drawer.",
-    "No match or bookable record: check the room or guest, refresh bookings, or ask Reception to verify before charging.",
+    "No matching current guest: stop and ask Reception to verify. Cashiers select known bookings only; never add a guest or use manual folio.",
     "Does a pending room charge belong in your cash count?",
     "No. It is a guest balance awaiting folio posting.",
     ["Yes, because the order has been finalized.", "Yes, if the guest promises to settle later."],
@@ -355,7 +355,7 @@ lesson(
     "read",
     "/room-charges",
     "Review a pending room charge and check the room, guest, stay date and amount.",
-    ["Open Room Charges.", "Find the assigned charge.", "Read the guest and booking details before deciding what to do."],
+    ["Open Room Charges.", "Find the assigned charge. Do not change the booking details yourself.", "Read the guest and booking details before deciding what to do."],
     "A room number alone does not identify the correct stay.",
     "Do not use another guest record because the correct guest is missing.",
     "The room matches, but the guest name is different. What should you do?",
@@ -372,7 +372,7 @@ lesson(
     "Review the assigned room charge and identify who should resolve a pending or rejected posting.",
     ["Open the charge details.", "Read the current posting status and message.", "Keep the order number for the Reception handover."],
     "Finalized in POS and posted to the guest folio are different states.",
-    "A posting is pending: report the reference and status instead of creating another charge.",
+    "If posting is pending, tell Reception the order number. Only an authorized supervisor or assigned Reception may verify a booking. Do not add another charge.",
     "A charge remains pending. What should the handover include?",
     "Order number, guest/stay, amount and current posting status.",
     ["A new room charge for the same amount.", "Only the room number."],
@@ -386,7 +386,7 @@ lesson(
     "/kitchen",
     "Find {guest}’s ticket at {table}. Read the quantity and special instruction before preparation.",
     [
-        "Open the correct station view.",
+        "Open Tickets. Choose Kitchen, Café or Bar for your assigned station. At the pass, choose Expo.",
         "Find {table} and the assigned item.",
         "Read its quantity and special instruction.",
         "Tap Recipe to check the ingredients for one order and the service steps.",
@@ -394,7 +394,7 @@ lesson(
         "Check the status before choosing Start.",
     ],
     "Read the ticket before starting. Start records that preparation is in progress.",
-    "The station, item, or recipe link is wrong or missing: confirm it before preparing anything.",
+    "Station buttons filter what you see; they do not limit account access. Work only on your station. If a recipe is missing or on hold, ask your lead.",
     "When should you choose Start?",
     "When you have read the ticket and preparation is beginning.",
     ["On every new ticket immediately, whether work has begun or not.", "After service just to clear the ticket."],
@@ -415,7 +415,7 @@ lesson(
         "Leave it in progress until it is actually ready.",
     ],
     "Change the status when the work changes, not just to clear the queue.",
-    "A ticket is held: check when it should be released before preparing it.",
+    "A held ticket waits until service confirms it. Open Held, tap Fire, then Start when beginning.",
     "A held course is still waiting for the guest. What should you do?",
     "Confirm release with service staff before preparing it.",
     ["Mark it ready to remove it from the queue.", "Treat it as already served."],
@@ -432,7 +432,7 @@ lesson(
         "Open the assigned ticket.",
         "Choose Start when preparation begins, then choose Partial.",
         "Enter ready quantity 1 and choose Save partial readiness.",
-        "Check the ticket still shows remaining work.",
+        "Check the remaining quantity. Tell the pass how many are ready. Tap Ready only once all are ready.",
     ],
     "Report the quantity actually ready. Do not mark the whole item ready when only part is complete.",
     "If Save is rejected, the partial dialog keeps your quantity. Check the current ticket, correct the issue and retry; do not mark Ready to bypass the error.",
@@ -450,11 +450,11 @@ lesson(
     "Finish the assigned item, mark it ready, then mark it served after it has left the pass.",
     [
         "Check the dish, quantity, table and special instructions.",
-        "Mark the item Ready.",
+        "Mark the item Ready. If more work is needed, tap Recall. Check it and mark Ready again.",
         "Open the Ready view and confirm collection for the correct table.",
-        "Mark it Served.",
+        "Mark it Served after handoff. Never restart an already served item.",
     ],
-    "Ready means prepared. Served means it has been sent to the guest.",
+    "Ready means prepared. Served means handed over. Recall clears Ready until staff check it again.",
     "An allergy instruction is unclear: stop and confirm it; the status control cannot make the food safe.",
     "A dish is cooked but still at the pass. Which status fits?",
     "Ready.",
@@ -788,10 +788,10 @@ lesson(
     "/kitchen",
     "Read both station tickets, start preparation, mark ready and then served. Confirm the special instructions before service.",
     [
-        "Read each station ticket and note.",
+        "Read each assigned station ticket and note. Bar and Expo are filtered ticket views, not separate access roles.",
         "Choose Start when preparation begins.",
         "Mark items Ready only when complete, then open the Ready view.",
-        "Mark Served after collection for the correct table.",
+        "Mark Served after actual collection for the correct table. A recalled item returns to Active until Ready again.",
         "Check no assigned work remains unfinished.",
     ],
     "Your final check covers the correct ticket, quantity, note and service status.",
@@ -922,6 +922,21 @@ lesson(
     "The guest asks for a document different from the label shown. What should you do?",
     "Ask the supervisor to check the correct document process.",
     ["Rename the document in an order note.", "Tell the guest every reprint has a different status."],
+)
+lesson(
+    "daily-indicators",
+    "H",
+    "Read today’s sales and cash",
+    SUPERVISOR,
+    "read",
+    "/dashboard",
+    "Open today’s dashboard. Check the business date, orders, refunds, voids and cash movements.",
+    ["Read Net sales · today’s orders and the business date.", "Check Orders, Average order, Refunds on these orders and Voided orders.", "Open cash movements to check why cash came in."],
+    "Net sales is from today’s settled orders after refunds on those orders. Cash movements in includes money that is not a sale. Average order is net sales divided by the displayed settled order count.",
+    "If a refund belongs to an older order, it is not a refund on today’s orders. A void is not a completed sale. Blank average means there are no settled orders.",
+    "Is extra cash added to the drawer a sale?",
+    "No. Extra drawer cash is a cash movement, not a sale.",
+    ["Yes. All cash coming in is sales.", "Yes, but only when the shift is closed."],
 )
 LESSONS.sort(key=lambda row: row["module"])
 

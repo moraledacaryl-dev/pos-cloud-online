@@ -1,5 +1,5 @@
 {
-  "production_commit": "92ead2e2d6ada49e36227dd97cdcf0bf272c49bc",
+  "production_commit": "615f1161c654a43856f3def3a4ff5e0bd8db7ccc",
   "protected_files": {
     "backend/app/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "backend/app/api/__init__.py": "1812c9f21af10da4481b98c7c75641bcf578a768eb547cc6dbdf5beede716922",
@@ -12,11 +12,11 @@
     "backend/app/api/dashboard.py": "9c2d2e3478eb294bc16647cab0e53f8adb888e228264664a83c0fe13d3fb9d16",
     "backend/app/api/deps.py": "d2d0c75622fd43d18b350b710bd911c2187b77812df56459f02c1d796c4cd97c",
     "backend/app/api/kitchen.py": "89bdc5e848f30df56d99c352293f53110fb34d64d97c41660fdaf2b4cf4ad098",
-    "backend/app/api/orders.py": "0f24c743d7c744d2ddc339bb0a592a631cc931fe7a8ea544d747a79825a3f1e8",
+    "backend/app/api/orders.py": "5e7462daff1b85fe2e45355e748dd2c7760614a865122c881ea36180752cb82b",
     "backend/app/api/recipes.py": "3640d3349198bf13d3e63c4e940d426833993a633e2dd1e0cfc9f68e5d04d759",
     "backend/app/api/registers.py": "6d0a23fbd374b50ffdfbd563d529dabf76964a750df841d3ab5cf767478bbe83",
     "backend/app/api/reports.py": "abc5a8c8967cccc3c2a321e2838495481bb80de16b91582ba9e754ebd1e621cf",
-    "backend/app/api/room_charges.py": "0f2603d89d62060bb3c5ec18cfa5cc024fd8e7b091aa05ce882d4f53bb237848",
+    "backend/app/api/room_charges.py": "117f13ab25a9a3023639f94eec380f22de1c808c06586819932a700ae7e3c0fe",
     "backend/app/api/seed.py": "c9735554031448c64123327531bb7344c262c6608171236d0b181996f14f32c6",
     "backend/app/api/sessions.py": "e5a0ec99017c25035074ce3f2ac53255f67af9f039a60cfd6d98f2c01953b8ed",
     "backend/app/api/staff_integrations.py": "29b7bcc8fd7a1b99e5bd9498fa037203ec44bd4d418c2e5d6cd863739898032f",
@@ -56,13 +56,13 @@
     "backend/app/services/order_pricing_domain.py": "9286194b66d735198e6476e5a67892bea3c881ac12bb77a63837b7048538ce16",
     "backend/app/services/order_state_policy.py": "3f192de782e1280ded9698553396291680d453c30182e4821b07a8559ccc9303",
     "backend/app/services/payment_control_policy.py": "9b0ba64f5318f17c9f79220b95fe852b08b9e6aa15aa4823321f097ffdc6f5be",
-    "backend/app/services/permission_service.py": "a72286ed13e50275c0d838849fa6f0b232619254775374d49c08f1e7db174d17",
-    "backend/app/services/pos_service.py": "b06aedb6c5eeded356bf7bf8698584f37fa4ab3927357edf5585558185e19527",
+    "backend/app/services/permission_service.py": "147689c507788f82059a2769fecb6303294bd15081084d03aca33a6880889159",
+    "backend/app/services/pos_service.py": "90674ce3e6063c4c4edbd92c9e7eadef010c80e4b4168db974d75e21bac626b0",
     "backend/app/services/recipe_service.py": "7cc4bedb01d0b0fc0d7d5b50639b388be490a5083d9c54170fc43fa3679937db",
     "backend/app/services/refund_domain.py": "8a337e4f5f62c179c4e9577c581846242754d8b4f6222cdad894304c75341cdb",
     "backend/app/services/reliability_policy.py": "8ff9be6dbd3f85c0d7501df08bbba95aa113a40c54e6e568096be6b9dab81353",
     "backend/app/services/reporting_service.py": "665479935a6ba22b21c321aa01092ae09fd972ba004c1c2630f6dd0e8bd96ed7",
-    "backend/app/services/room_charge_policy.py": "de65ae99ad78db3a134cb4783afe28f631701cb223da1de1db8e3e143c6e9d66",
+    "backend/app/services/room_charge_policy.py": "71922ec80ec17b7d4bef51f05ec5e3ad32b01b5aebc16dc757c3922446291913",
     "backend/app/services/security_admin_policy.py": "c55bcf086413888f26a83b8d6c08793ea93110ddf9f17acdf62f3e2c64c08f19",
     "backend/app/services/selling_rules.py": "4d7449e7baa48dda27cf4604045773eeb2f4fecf29212be8c05579f627b0f2da",
     "backend/app/services/staff_identity_service.py": "34212eaab42318bd97a37319f6b7f0bd1d804e69f1b3666d452e241dfb35fd07",
@@ -70,7 +70,7 @@
     "backend/app/workers/sync_worker.py": "aed34c6da557259f236665afb6c3ff3ed3472654fa75a826e13570546994185d",
     "frontend/app/kitchen/page.js": "c532b82588a2ae184a9be1dd83d5e13a5054bd8f16f1132695ce5119e678c231",
     "frontend/app/orders/page.js": "b3406153387fba2d9277614db10f7c59e5c755f4d292afb2ac96c2e2c3ad472b",
-    "frontend/app/room-charges/page.js": "55346e660ae23ff8dba1a1a87af89890e9046e9cf204f77dd912c6e27cdcd08c",
+    "frontend/app/room-charges/page.js": "9e5e8fe98384a316279691ae8002d0a5ae86d29d411fd7bb1a94bec1bdeb0c0f",
     "frontend/lib/posPayloads.mjs": "c5fc1b94cf7a088880a2b6f6c4de416620125888dbf850ba54b9267afc02ee63",
     "frontend/lib/posWorkspace.mjs": "f2d623d2a4130376c610c1e9a6800a6fae2936999073d617f3d745bf18ab69c8",
     "backend/app/services/ticket_recipe_service.py": "3c0bf78ee511cb0321dca6b3e3efde16bffc1193193c71011fa0c54ff6e7381e",
@@ -78,7 +78,12 @@
     "frontend/components/OperationalRoleAccess.js": "06efd023b066b49ec05c87ab7597f73e2b9d5a650111e54d423295bd36925834",
     "frontend/app/settings/page.js": "fed1498a304662767c4a3ceb32fd805aa6fc36b45fae19f9b47b4c7ef7be823a",
     "frontend/lib/api.js": "f1b9417fec44b234c833e0bb1f1c60892f4206d265fcef6f96479abe13b63fe5",
-    "frontend/lib/permissions.js": "fa2cdbca86b70ad84fe868d3538629eb700281ce27bf8e8527c97d07519353eb",
-    "frontend/lib/orderReview.mjs": "c407e185d87d194a67ec9e07464ce6a641ab92c2a06507e4406bfb9d758354b6"
-  }
+    "frontend/lib/permissions.js": "bd79efc487926e90fbf2c1c71570431026c4620c5f373c9b075d99868b53b808",
+    "frontend/lib/orderReview.mjs": "c407e185d87d194a67ec9e07464ce6a641ab92c2a06507e4406bfb9d758354b6",
+    "frontend/app/dashboard/page.js": "97fc495a58d66babddbac4298458f6a4275f81a4baf3739fcd5c80d6399235a7",
+    "frontend/app/pos-identity.css": "46f6b7f5322ecb6533d337e674749978fe46b9a207d659bc402ae19bc106f371",
+    "frontend/app/pos/page.js": "86305b874c520e44d0e2dde2dbfd36ff0ae83679089919e0fba63a9b45a27879",
+    "frontend/lib/checkoutFolio.mjs": "5b58316eaff105ab53324a93cbd172ec65c6c39685fd99e5198435b5390de92b"
+  },
+  "reviewed_scope": "Exact main 615f1161 operational code, with training runtime and media/assessment history preserved; deployment activation pending when this draft was prepared."
 }

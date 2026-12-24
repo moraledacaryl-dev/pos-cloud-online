@@ -2885,6 +2885,13 @@ def update_kitchen_line_status(db: Session, line_id: int, payload, user_id: int 
     if status not in {'held', 'queued', 'acknowledged', 'in_progress', 'ready', 'served'}:
         raise ValueError('Unsupported kitchen status.')
     now = now_iso()
+    previous_status = line.kitchen_status
+    if order and (order.status in {'voided', 'cancelled', 'merged'} or order.kitchen_status in {'voided', 'cancelled', 'merged'}):
+        raise ValueError('This order is closed. Refresh your tickets.')
+    if previous_status in {'voided', 'cancelled'}:
+        raise ValueError('This item is closed. Refresh your tickets.')
+    if previous_status == 'served' and status != 'served':
+        raise ValueError('This item was already served. Refresh your tickets.')
     line.kitchen_status = status
     if getattr(payload, 'note', None):
         line.note = payload.note
@@ -2903,14 +2910,22 @@ def update_kitchen_line_status(db: Session, line_id: int, payload, user_id: int 
         line.item_readiness = getattr(payload, 'item_readiness', None) or ('partial' if line.ready_quantity < float(line.quantity or 0) else 'ready')
     if getattr(payload, 'item_readiness', None) and ready_quantity is None:
         line.item_readiness = payload.item_readiness
+    if status == 'in_progress' and previous_status == 'ready':
+        # Recalled food is no longer ready for handoff. Preserve the original
+        # start time, but require a fresh readiness count and timestamp.
+        line.ready_at_text = None
+        line.ready_quantity = 0
+        line.item_readiness = 'not_ready'
     if status == 'ready':
-        line.ready_at_text = now
+        if previous_status != 'ready' or not line.ready_at_text:
+            line.ready_at_text = now
         line.ready_quantity = float(line.quantity or 0)
         line.item_readiness = 'ready'
         if not line.prep_started_at_text:
             line.prep_started_at_text = now
     elif status == 'served':
-        line.served_at_text = now
+        if previous_status != 'served' or not line.served_at_text:
+            line.served_at_text = now
         line.item_readiness = 'ready'
         line.ready_quantity = float(line.quantity or 0)
     elif status in {'queued', 'held'}:
@@ -2920,17 +2935,17 @@ def update_kitchen_line_status(db: Session, line_id: int, payload, user_id: int 
     order = line.order
     if order:
         statuses = {row.kitchen_status for row in order.lines}
-        if statuses == {'ready'}:
-            order.kitchen_status = 'ready'
-        elif statuses == {'served'}:
+        if statuses == {'served'}:
             order.kitchen_status = 'served'
+        elif statuses and statuses <= {'ready', 'served'}:
+            order.kitchen_status = 'ready'
         elif statuses == {'held'}:
             order.kitchen_status = 'held'
         elif 'in_progress' in statuses:
             order.kitchen_status = 'in_progress'
         elif 'acknowledged' in statuses:
             order.kitchen_status = 'acknowledged'
-        elif 'queued' in statuses:
+        else:
             order.kitchen_status = 'queued'
         db.add(order)
     # Line and order must either both persist or both roll back. Publish only

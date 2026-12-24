@@ -23,6 +23,8 @@ DEFAULT_PERMISSION_DEFS = [
     ('kitchen.view', 'View Kitchen Screen', 'Operations'),
     ('room_charges.view', 'View Room Charge Queue', 'Operations'),
     ('room_charges.manage', 'Manage Room Charge Queue', 'Operations'),
+    ('room_charges.verify_booking', 'Verify In-House Bookings', 'Operations'),
+    ('room_charges.post_settlement', 'Confirm Room Charge Posting and Settlement', 'Operations'),
     ('sync.view', 'View Sync Queue', 'Integrations'),
     ('sync.manage', 'Run Sync Queue', 'Integrations'),
     ('settings.manage', 'Manage System Settings', 'Integrations'),
@@ -48,7 +50,7 @@ ROLE_PERMISSION_PRESETS = {
     'manager': {
         'dashboard.view', 'pos.use', 'orders.manage', 'orders.void', 'catalog.view', 'catalog.manage',
         'recipes.view', 'recipes.manage',
-        'registers.view', 'registers.manage', 'sessions.manage', 'cash.manage', 'kitchen.view', 'room_charges.view', 'room_charges.manage',
+        'registers.view', 'registers.manage', 'sessions.manage', 'cash.manage', 'kitchen.view', 'room_charges.view', 'room_charges.manage', 'room_charges.verify_booking', 'room_charges.post_settlement',
         'sync.view', 'sync.manage', 'settings.manage', 'reports.view', 'audit.view', 'approvals.view', 'approvals.manage',
     },
     'cashier': {

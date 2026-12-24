@@ -170,6 +170,7 @@ def prepare(path, lesson, fixture, role):
                 fixture["total"] = str(order["total_amount"])
                 fixture["line"] = order["lines"][0]["id"]
                 if kind in {"refund", "partialrefund", "close", "variance"} or lesson["id"] in {
+                    "daily-indicators",
                     "receipt",
                     "document-label",
                     "digital-proof",

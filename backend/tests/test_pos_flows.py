@@ -905,13 +905,27 @@ def test_atomic_checkout_rolls_back_deferred_settlement(monkeypatch):
     db.close()
 
 
-def test_atomic_checkout_rolls_back_if_inventory_enqueue_fails(monkeypatch):
-    from types import SimpleNamespace
+def _seed_atomic_checkout_cashier(db):
+    from app.models.entities import User
+    from app.services.auth_service import hash_password
 
+    cashier = User(
+        username='atomic-checkout-cashier', full_name='Atomic Checkout Cashier',
+        hashed_password=hash_password('synthetic-checkout-password'),
+        role='cashier', is_active=True, must_change_password=False,
+    )
+    db.add(cashier)
+    db.commit()
+    db.refresh(cashier)
+    return cashier
+
+
+def test_atomic_checkout_rolls_back_if_inventory_enqueue_fails(monkeypatch):
     import app.api.orders as orders_api
 
     db = make_session()
     order = _seed_atomic_checkout_order(db)
+    cashier = _seed_atomic_checkout_cashier(db)
     published = []
     monkeypatch.setattr(pos_service, '_publish_kds_refresh', lambda *args, **kwargs: published.append(True))
 
@@ -923,7 +937,7 @@ def test_atomic_checkout_rolls_back_if_inventory_enqueue_fails(monkeypatch):
         orders_api.settle_order(
             order['id'],
             OrderPayPayload(payments=[OrderPaymentCreate(tender_type='cash', amount_applied=100, amount_received=100)]),
-            db=db, current_user=SimpleNamespace(id=None),
+            db=db, current_user=cashier,
         )
 
     _assert_atomic_checkout_not_settled(db, order['id'])
@@ -932,12 +946,11 @@ def test_atomic_checkout_rolls_back_if_inventory_enqueue_fails(monkeypatch):
 
 
 def test_atomic_checkout_rolls_back_if_operations_enqueue_fails(monkeypatch):
-    from types import SimpleNamespace
-
     import app.api.orders as orders_api
 
     db = make_session()
     order = _seed_atomic_checkout_order(db)
+    cashier = _seed_atomic_checkout_cashier(db)
 
     def fail_operations(*args, **kwargs):
         raise RuntimeError('Injected Operations event failure')
@@ -947,7 +960,7 @@ def test_atomic_checkout_rolls_back_if_operations_enqueue_fails(monkeypatch):
         orders_api.settle_order(
             order['id'],
             OrderPayPayload(payments=[OrderPaymentCreate(tender_type='cash', amount_applied=100, amount_received=100)]),
-            db=db, current_user=SimpleNamespace(id=None),
+            db=db, current_user=cashier,
         )
 
     _assert_atomic_checkout_not_settled(db, order['id'])
@@ -955,14 +968,13 @@ def test_atomic_checkout_rolls_back_if_operations_enqueue_fails(monkeypatch):
 
 
 def test_atomic_checkout_commits_once_then_notifies_kitchen_and_blocks_replay(monkeypatch):
-    from types import SimpleNamespace
-
     from fastapi import HTTPException
 
     import app.api.orders as orders_api
 
     db = make_session()
     order = _seed_atomic_checkout_order(db)
+    cashier = _seed_atomic_checkout_cashier(db)
     notifications = []
     commits = []
     original_commit = db.commit
@@ -984,7 +996,7 @@ def test_atomic_checkout_commits_once_then_notifies_kitchen_and_blocks_replay(mo
         OrderPaymentCreate(tender_type='gcash', amount_applied=50, amount_received=50,
                            accounting_financial_account_id=2, reference_no='GC-ATOMIC-1'),
     ])
-    result = orders_api.settle_order(order['id'], payment, db=db, current_user=SimpleNamespace(id=None))
+    result = orders_api.settle_order(order['id'], payment, db=db, current_user=cashier)
     assert result['status'] == 'paid'
     assert len(commits) == 1
     assert len(notifications) == 1
@@ -994,7 +1006,7 @@ def test_atomic_checkout_commits_once_then_notifies_kitchen_and_blocks_replay(mo
     assert db.query(SyncOutboxEvent).filter(SyncOutboxEvent.event_type == 'operations.v2.order.finalized').count() == 1
     assert db.query(SyncOutboxEvent).filter(SyncOutboxEvent.event_type == 'payment.collected').count() == 1
     with pytest.raises(HTTPException) as blocked:
-        orders_api.settle_order(order['id'], payment, db=db, current_user=SimpleNamespace(id=None))
+        orders_api.settle_order(order['id'], payment, db=db, current_user=cashier)
     assert blocked.value.status_code == 400
     assert db.query(CashMovement).filter(CashMovement.source_order_id == order['id']).count() == 1
     assert len(notifications) == 1

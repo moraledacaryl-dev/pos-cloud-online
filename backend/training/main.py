@@ -280,6 +280,14 @@ def create_app(root: Path, guard_network=True):
         scenarios = [(lesson["question"], lesson["correct"], lesson["wrong"]), module_scenarios[lesson["module"]]]
         # Avoid repeating an identical question. Answers stay on the server; IDs
         # are unpredictable per learner/revision, not a correctness indicator.
+        if lesson["id"] == "daily-indicators":
+            scenarios[1] = ("Which refunds are subtracted from Net sales · today’s orders?", "Refunds recorded on today’s settled orders.", ["All refunds ever recorded.", "Any refund from an older order that was processed today."])
+        elif lesson["id"] in {"partial-ready","serve","kitchen-final"}:
+            scenarios[1] = ("A dish marked Ready needs more work. What do you select?", "Recall, check the dish again, then mark Ready once finished.", ["Served, so the cook can start again.", "Ready again without checking."])
+        elif lesson["id"] in {"room-charge","wrong-guest","folio-status"}:
+            scenarios[1] = ("The cashier cannot find a current verified guest. What happens?", "Stop and ask assigned Reception or the supervisor to verify the booking.", ["Make up guest details and send the charge.", "Choose an old booking in the same room."])
+        elif lesson["id"] == "acknowledge":
+            scenarios[1] = ("Do the Bar and Expo station filters set account permissions?", "No. They filter tickets; the owner sets access.", ["Yes. Selecting Bar disables the register.", "Yes. Selecting Expo creates a new staff role."])
         items = []
         for index, (question, correct, wrong) in enumerate(scenarios):
             salt = learner["id"] + entry["revision"] + lesson["id"] + str(index)

@@ -1592,7 +1592,7 @@ export default function PosPage() {
                 {canManageCheckout && <details className="checkout-disclosure checkout-folio-manager">
                   <summary>Supervisor folio details</summary>
                   {!row.room_charge_booking_snapshot_id && <>
-                    <p>Only use a manual folio after Reception confirms the guest and room.</p>
+                    <p>Use a manual folio only after Reception confirms the guest and room. Record who confirmed it in the note.</p>
                     <div className="checkout-tender-fields">
                       <label className="field">Verified room number<input value={row.room_charge_room_number || ''} onChange={(e) => editManualRoomCharge(idx, 'room_charge_room_number', e.target.value)} /></label>
                       <label className="field">Verified guest name<input value={row.room_charge_guest_label || ''} onChange={(e) => editManualRoomCharge(idx, 'room_charge_guest_label', e.target.value)} /></label>
@@ -1602,7 +1602,7 @@ export default function PosPage() {
                   <div className="checkout-tender-fields">
                     <label className="field">Service type<select value={row.room_charge_service_type || 'room_service'} onChange={(e) => setPaymentField(idx, 'room_charge_service_type', e.target.value)}>{ROOM_CHARGE_SERVICE_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
                     <label className="field">Bill to<input value={row.room_charge_bill_to || ''} onChange={(e) => setPaymentField(idx, 'room_charge_bill_to', e.target.value)} /></label>
-                    <label className="field">Folio note<textarea value={row.room_charge_note || ''} onChange={(e) => setPaymentField(idx, 'room_charge_note', e.target.value)} /></label>
+                    <label className="field">{row.room_charge_booking_snapshot_id ? 'Folio note' : 'Reception confirmation note (required)'}<textarea value={row.room_charge_note || ''} onChange={(e) => setPaymentField(idx, 'room_charge_note', e.target.value)} /></label>
                   </div>
                 </details>}
               </div>}

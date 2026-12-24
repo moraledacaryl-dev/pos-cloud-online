@@ -22,6 +22,7 @@ from app.services.inventory_integration import (
 from app.services.operations_integration import enqueue_operations_event
 from app.services.order_state_policy import assert_order_action, policy_snapshot
 from app.services.payment_control_policy import validate_payment_control
+from app.services.permission_service import get_user_permission_keys
 from app.services.pos_service import (
     OrderCreateReplayConflict,
     create_order,
@@ -41,6 +42,7 @@ from app.services.pos_service import (
     update_order,
     void_order,
 )
+from app.services.room_charge_policy import validate_checkout_folio_identity
 
 router = APIRouter()
 
@@ -152,6 +154,8 @@ def settle_order(order_id: int, payload: OrderPayPayload, db: Session = Depends(
         _assert_order_action(db, order_id, 'pay')
         order_snapshot = get_order(db, order_id)
         validate_payment_control(order_snapshot, payload.payments)
+        # Permission discovery must not commit the financial transaction before settlement.
+        validate_checkout_folio_identity(db, order_snapshot, payload.payments, get_user_permission_keys(db, current_user, commit=False))
         result = pay_order(db, order_id, payload, user_id=getattr(current_user, 'id', None), commit=False)
         enqueue_inventory_event(db, result, 'sale_completed', commit=False)
         enqueue_operations_event(

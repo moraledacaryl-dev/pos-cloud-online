@@ -93,3 +93,21 @@ def test_role_specific_media_isolated_and_unapproved_override_fails_closed(train
     assert client.get("/api/training/video/acknowledge").status_code == 404
     enrol(client, "cashier", name="Cashier sample")
     assert client.get("/api/training/video/acknowledge").status_code == 403
+
+
+def test_daily_indicators_is_manager_only_and_requires_video_then_read(training):
+    app, client, root = training
+    revision = publish(root, lesson="manager:daily-indicators")
+    enrol(client, "cashier", name="Dashboard cashier")
+    assert client.get("/api/training/video/daily-indicators").status_code == 403
+    enrol(client, "manager", name="Dashboard manager")
+    assert client.post("/api/training/start", json={"lesson":"daily-indicators","mode":"review"}).status_code == 409
+    path = "/api/training/prelesson/daily-indicators"
+    ack = ok(client.post(path+"/acknowledge", json={"revision": revision}))
+    texts = [BY_ID["daily-indicators"]["correct"], "Refunds recorded on today’s settled orders."]
+    answers = {q["id"]: next(c["id"] for c in q["choices"] if c["text"] == t)
+               for q, t in zip(ack["questions"], texts)}
+    assert ok(client.post(path+"/check", json={"revision":revision,"answers":answers}))["passed"]
+    attempt = begin(client,"daily-indicators","review")
+    assert not ok(client.post("/api/training/check",json={}))["result"]["passed"]
+    solve(app, client, attempt)
