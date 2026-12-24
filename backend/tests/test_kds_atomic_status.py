@@ -150,3 +150,43 @@ def test_invalid_kitchen_status_never_commits_or_notifies(kitchen_db, monkeypatc
     assert notifications == []
     assert db.get(PosOrderLine, line_ids[0]).kitchen_status == 'queued'
     assert db.get(PosOrder, order_id).kitchen_status == 'queued'
+
+
+def test_recall_clears_readiness_and_aggregate_handles_staggered_service(kitchen_db, monkeypatch):
+    db, order_id, line_ids = kitchen_db
+    monkeypatch.setattr(pos_service, '_publish_kds_refresh', lambda *args, **kwargs: None)
+    first, second = line_ids
+    def change(line, status):
+        return pos_service.update_kitchen_line_status(db, line, KitchenLineStatusPayload(kitchen_status=status))
+    change(first, 'ready')
+    result = change(first, 'in_progress')
+    assert result['ready_quantity'] == 0
+    assert result['item_readiness'] == 'not_ready'
+    assert db.get(PosOrderLine, first).ready_at_text is None
+    change(first, 'ready')
+    change(first, 'served')
+    change(second, 'ready')
+    assert db.get(PosOrder, order_id).kitchen_status == 'ready'
+    change(second, 'served')
+    assert db.get(PosOrder, order_id).kitchen_status == 'served'
+
+
+def test_a_stale_device_cannot_reopen_served_or_voided_food(kitchen_db, monkeypatch):
+    db, order_id, line_ids = kitchen_db
+    monkeypatch.setattr(pos_service, '_publish_kds_refresh', lambda *args, **kwargs: None)
+    first, second = line_ids
+    def change(line, status):
+        return pos_service.update_kitchen_line_status(db, line, KitchenLineStatusPayload(kitchen_status=status))
+    change(first, 'ready')
+    change(first, 'served')
+    served_at = db.get(PosOrderLine, first).served_at_text
+    change(first, 'served')
+    assert db.get(PosOrderLine, first).served_at_text == served_at
+    with pytest.raises(ValueError, match='already served'):
+        change(first, 'ready')
+    order = db.get(PosOrder, order_id)
+    order.status = 'voided'
+    order.kitchen_status = 'voided'
+    db.commit()
+    with pytest.raises(ValueError, match='closed'):
+        change(second, 'ready')
