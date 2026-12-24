@@ -13,6 +13,13 @@ from decimal import Decimal
 from app.services.financial_precision import _validated_money
 
 
+def is_breakfast_catalog_item(catalog) -> bool:
+    """Only the verified breakfast module or explicitly approved exact menu categories."""
+    module = str(catalog.module_slug or '').strip().casefold()
+    category = str(catalog.category_name or '').strip().casefold()
+    return module == 'breakfast' or category in {'breakfast', 'all-day breakfast'}
+
+
 def validated_modifier_total(catalog_name: str, raw_groups: str | None,
                              selections: list[dict] | None) -> Decimal:
     """Return a verified modifier adjustment, rejecting duplicate selections.

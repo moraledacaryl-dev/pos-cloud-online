@@ -69,7 +69,7 @@ from app.services.financial_precision import (
     _decimal as _decimal,
 )
 from app.services.kds_stream import publish_kds_event
-from app.services.order_pricing_domain import validated_modifier_total
+from app.services.order_pricing_domain import is_breakfast_catalog_item, validated_modifier_total
 from app.services.order_state_policy import assert_order_action
 from app.services.payment_control_policy import validate_payment_control
 from app.services.permission_service import get_user_permission_keys
@@ -1599,7 +1599,7 @@ def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads, *, breakfast
                 or not base_price.is_finite() or not snapshot.is_finite() or base_price!=expected_base or not 0<=snapshot<=Decimal('1000000')
                 or snapshot!=snapshot.quantize(Decimal('0.01')) or modifier_total<0 or tax_rate or service_rate):
                 raise ValueError('Breakfast meal pricing or catalog setup changed. Reconcile the original reservation.')
-            if not (str(catalog.module_slug or '').casefold()=='breakfast' or str(catalog.category_name or '').strip().casefold()=='breakfast'):
+            if not is_breakfast_catalog_item(catalog):
                 raise ValueError('Breakfast reservation requires an eligible Breakfast menu item.')
             qualified_pastry_price=base_price
         expected_unit_price = _validated_money(

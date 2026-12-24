@@ -35,7 +35,7 @@ def setup():
         db.add(reg);db.flush()
         sess=RegisterSession(register_id=reg.id,session_code='FIXTURE',business_date=today_iso(),status='open')
         db.add(sess)
-        meal=CatalogItem(menu_item_name='Pancake',display_name='Pancake',category_name='Breakfast',module_slug='breakfast',prep_station='kitchen',price=Decimal('350'),sku_code='BF1',modifier_groups_json=json.dumps([{'id':'upgrade','mode':'single','options':[{'label':'Bacon','price_delta':'55'}]}]))
+        meal=CatalogItem(menu_item_name='Pancake',display_name='Pancake',category_name='All-Day Breakfast',module_slug='restaurant',prep_station='kitchen',price=Decimal('350'),sku_code='BF1',modifier_groups_json=json.dumps([{'id':'upgrade','mode':'single','options':[{'label':'Bacon','price_delta':'55'}]}]))
         extra=CatalogItem(menu_item_name='Coffee',display_name='Coffee',category_name='Drinks',prep_station='bar',price=Decimal('90'),sku_code='COF1')
         db.add_all([meal,extra]);db.commit();yield db,sess.id,meal.id,extra.id
     engine.dispose()
@@ -224,3 +224,17 @@ def test_http_stale_quote_conflict_translated_to_safe_expected_error(monkeypatch
     monkeypatch.setattr(breakfast_orders.httpx,'Client',Client)
     with pytest.raises(breakfast_orders.BreakfastQuoteChanged,match='No reservation was created'):
         breakfast_orders.call('reserve',{})
+
+
+def test_exact_live_all_day_breakfast_category_not_fuzzy(setup):
+    from app.services.breakfast_orders import list_choices
+    db,sid,meal,extra=setup
+    eligible=db.get(CatalogItem,meal);assert eligible.category_name=='All-Day Breakfast' and eligible.module_slug=='restaurant'
+    assert next(row for row in list_choices(db) if row['catalog_item_id']==meal)['breakfast'] is True
+    other=CatalogItem(menu_item_name='Breakfast special unrelated',display_name='Breakfast special unrelated',category_name='Breakfast Specials',module_slug='restaurant',prep_station='kitchen',price=Decimal('115'),sku_code='UNRELATED')
+    db.add(other);db.commit()
+    assert next(row for row in list_choices(db) if row['catalog_item_id']==other.id)['breakfast'] is False
+    with pytest.raises(ValueError,match='verified Breakfast menu item'):
+        create_breakfast_order(db,build(sid,other.id,included_only=True),21,gateway=gateway)
+    db.rollback();assert db.query(PosOrder).count()==0
+    assert create_breakfast_order(db,build(sid,meal,included_only=True),21,gateway=gateway)['total_amount']==0

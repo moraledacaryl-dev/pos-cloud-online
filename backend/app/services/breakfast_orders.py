@@ -13,7 +13,7 @@ from sqlalchemy import or_
 
 from app.models.entities import CatalogItem, PosOrder, RegisterSession, SyncOutboxEvent
 from app.schemas.common import OrderCreate, OrderLineCreate
-from app.services.order_pricing_domain import validated_modifier_total
+from app.services.order_pricing_domain import is_breakfast_catalog_item, validated_modifier_total
 from app.services.pos_service import create_order, get_order, today_iso
 
 SOURCE='canonical_breakfast'
@@ -88,7 +88,7 @@ def _catalog(db,choices,extras):
         if not r or not r.is_active or not r.is_available or r.availability_override is False:raise ValueError('A selected breakfast item is unavailable.')
         delta=validated_modifier_total(r.display_name,r.modifier_groups_json,c.modifiers)
         if delta<0:raise ValueError('Breakfast upgrades must use nonnegative catalog prices.')
-        is_breakfast=str(r.module_slug or '').casefold()=='breakfast' or str(r.category_name or '').strip().casefold()=='breakfast'
+        is_breakfast=is_breakfast_catalog_item(r)
         if isinstance(c,Extra) and is_breakfast:raise ValueError('A breakfast meal must use a guest slot, not an add-on.')
         if isinstance(c,Choice) and not is_breakfast:
             raise ValueError('Choose a verified Breakfast menu item for each guest slot.')
@@ -99,7 +99,7 @@ def _catalog(db,choices,extras):
 def list_choices(db):
     rows=db.query(CatalogItem).filter(CatalogItem.is_active==True,CatalogItem.is_available==True).order_by(CatalogItem.display_name).all()
     return [{'catalog_item_id':r.id,'name':r.display_name,'category':r.category_name,'price':str(r.price),
-             'breakfast':str(r.module_slug or '').casefold()=='breakfast' or str(r.category_name or '').strip().casefold()=='breakfast',
+             'breakfast':is_breakfast_catalog_item(r),
              'modifiers':json.loads(r.modifier_groups_json or '[]')} for r in rows if r.availability_override is not False]
 
 def _assignment(payload,actor_id):
