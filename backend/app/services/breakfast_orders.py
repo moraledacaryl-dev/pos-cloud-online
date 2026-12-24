@@ -1,16 +1,20 @@
 """Scoped, default-disabled POS bridge. Accounting owns entitlement; POS owns catalog, tender and KDS."""
-from datetime import date,datetime,timedelta,UTC
+import json
+import os
+import uuid
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-import json,os,uuid
-from urllib.parse import urlsplit
-import httpx
-from pydantic import BaseModel,ConfigDict,StrictInt,Field,field_validator
 from typing import Literal
+from urllib.parse import urlsplit
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 from sqlalchemy import or_
-from app.models.entities import CatalogItem,PosOrder,SyncOutboxEvent,RegisterSession
-from app.schemas.common import OrderCreate,OrderLineCreate
-from app.services.pos_service import create_order, get_order, today_iso
+
+from app.models.entities import CatalogItem, PosOrder, RegisterSession, SyncOutboxEvent
+from app.schemas.common import OrderCreate, OrderLineCreate
 from app.services.order_pricing_domain import validated_modifier_total
+from app.services.pos_service import create_order, get_order, today_iso
 
 SOURCE='canonical_breakfast'
 EVENT='breakfast.redemption.link'
@@ -47,8 +51,9 @@ def config():
     key=os.getenv('ACCOUNTING_POS_BREAKFAST_KEY','').strip()
     url=os.getenv('ACCOUNTING_POS_BREAKFAST_URL','').strip().rstrip('/')
     try:u=urlsplit(url);port=u.port
-    except ValueError:raise BreakfastUnavailable('Breakfast connection is not configured.') from None
-    from app.core.settings import settings,looks_like_placeholder_secret
+    except ValueError:
+        raise BreakfastUnavailable('Breakfast connection is not configured.') from None
+    from app.core.settings import looks_like_placeholder_secret, settings
     existing={settings.secret_key,settings.accounting_integration_secret,settings.integration_api_key,settings.inventory_integration_token,settings.operations_integration_key,settings.staff_integration_key}
     if len(key)<32 or looks_like_placeholder_secret(key) or key in existing or u.scheme!='http' or u.hostname not in {'127.0.0.1','localhost','::1'} or not port or u.username or u.password or u.path or u.query or u.fragment:
         raise BreakfastUnavailable('Breakfast connection is not configured.')
@@ -124,7 +129,7 @@ def create_breakfast_order(db,payload,actor_id,*,gateway=call):
     lines=[]
     for c in payload.choices:
         lines.append(OrderLineCreate(catalog_item_id=c.catalog_item_id,quantity=1,modifiers=c.modifiers,
-            note=f"Guest {c.guest_slot} · {c.charge_kind.title()}"+notes(c)))
+            note=f"Guest {c.guest_slot}"+notes(c)))
     for x in payload.extras:
         lines.append(OrderLineCreate(catalog_item_id=x.catalog_item_id,quantity=x.quantity,modifiers=x.modifiers,note='Breakfast add-on'+notes(x)))
     order=OrderCreate(register_session_id=payload.register_session_id,client_request_id=payload.client_request_id,

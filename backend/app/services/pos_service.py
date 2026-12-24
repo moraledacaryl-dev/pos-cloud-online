@@ -2885,7 +2885,8 @@ def list_kitchen_lines(db: Session, station: str | None = None, statuses: list[s
             'order_id': line.order_id,
             'order_no': line.order.order_no if line.order else None,
             'table_label': line.order.table_label if line.order else None,
-            'guest_name': line.order.guest_name if line.order else None,
+            'guest_name': line.order.guest_name if line.order and not line.order.breakfast_reservation_id else None,
+            'is_room_breakfast': bool(line.order and line.order.breakfast_reservation_id),
             'prep_station': normalize_kds_station(line.prep_station),
             'item_name_snapshot': line.item_name_snapshot,
             'quantity': active_quantity,
@@ -2936,6 +2937,8 @@ def update_kitchen_line_status(db: Session, line_id: int, payload, user_id: int 
         raise ValueError('This item is closed. Refresh your tickets.')
     if previous_status == 'served' and status != 'served':
         raise ValueError('This item was already served. Refresh your tickets.')
+    if order and order.breakfast_reservation_id and getattr(payload, 'note', None) and payload.note != line.note:
+        raise ValueError('Breakfast guest notes are saved with the original ticket.')
     line.kitchen_status = status
     if getattr(payload, 'note', None):
         line.note = payload.note

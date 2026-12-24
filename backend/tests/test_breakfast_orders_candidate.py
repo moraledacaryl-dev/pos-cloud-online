@@ -1,15 +1,29 @@
+import json
+import uuid
 from decimal import Decimal
-from types import SimpleNamespace
-import json,uuid
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+
 from app.db.database import Base
-from app.models.entities import CatalogItem,Outlet,Register,RegisterSession,PosOrder,PosOrderPayment,SyncOutboxEvent,CashMovement,RoomChargePosting,InHouseBookingSnapshot
-from app.schemas.common import OrderCreate,OrderLineCreate,OrderUpdate,OrderPayPayload,OrderPaymentCreate
-from app.services.pos_service import create_order,update_order,pay_order,today_iso
-from app.services.breakfast_orders import BreakfastCreate,create_breakfast_order,run_link_outbox,BreakfastUnavailable,config
+from app.models.entities import (
+    CashMovement,
+    CatalogItem,
+    InHouseBookingSnapshot,
+    Outlet,
+    PosOrder,
+    PosOrderPayment,
+    Register,
+    RegisterSession,
+    RoomChargePosting,
+    SyncOutboxEvent,
+)
+from app.schemas.common import OrderCreate, OrderLineCreate, OrderPaymentCreate, OrderPayPayload, OrderUpdate
+from app.services.breakfast_orders import BreakfastCreate, BreakfastUnavailable, config, create_breakfast_order, run_link_outbox
 from app.services.inventory_integration import enqueue_inventory_event
+from app.services.pos_service import create_order, pay_order, today_iso, update_order
+
 
 @pytest.fixture
 def setup():
@@ -102,7 +116,10 @@ def test_served_breakfast_void_fail_closed_and_linked_missing_local_order(setup)
     assert db.query(SyncOutboxEvent).filter_by(event_type='inventory.sale_voided').count()==0
 
 def test_populated_breakfast_migration_preserves_old_orders(tmp_path):
-    import os, subprocess, sys, sqlite3
+    import os
+    import sqlite3
+    import subprocess
+    import sys
     from pathlib import Path
     p=tmp_path/'breakfast-pos.db'; env={**os.environ,'DATABASE_URL':'sqlite:///'+str(p)}
     def migrate(rev):
@@ -139,3 +156,21 @@ def test_breakfast_same_booking_charge_once_and_reject_override(setup):
     assert db.query(CashMovement).count()==0
     assert db.query(RoomChargePosting).first().beds24_booking_id=='accounting:7'
     assert db.query(SyncOutboxEvent).filter_by(event_type='inventory.sale_completed').count()==1
+
+def test_kitchen_and_bar_guest_notes_without_booking_identity_or_prices(setup):
+    from app.schemas.common import KitchenLineStatusPayload
+    from app.services.pos_service import list_kitchen_lines, update_kitchen_line_status
+    db,sid,meal,extra=setup
+    p=build(sid,meal,extra);create_breakfast_order(db,p,21,gateway=gateway)
+    food=list_kitchen_lines(db,'kitchen');drinks=list_kitchen_lines(db,'bar')
+    assert len(food)==2 and len(drinks)==1 and all(x['is_room_breakfast'] for x in food+drinks)
+    assert all(x['table_label']=='Room 101' and x['guest_name'] is None for x in food+drinks)
+    assert all(not {'unit_price','breakfast_booking_key','breakfast_reservation_id','booking_id','payment'}&set(x) for x in food+drinks)
+    assert 'Guest 1 · No butter'==food[0]['note']
+    assert food[1]['note']=='Guest 3 · Upgrades: Bacon · No sugar'
+    assert drinks[0]['note']=='Breakfast add-on'
+    with pytest.raises(ValueError,match='original ticket'):
+        update_kitchen_line_status(db,food[0]['line_id'],KitchenLineStatusPayload(kitchen_status='acknowledged',note='Replace'),user_id=21)
+    db.rollback()
+    assert list_kitchen_lines(db,'kitchen')[0]['note']=='Guest 1 · No butter'
+    assert db.query(SyncOutboxEvent).filter_by(event_type='inventory.sale_completed').count()==0
