@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-contract = json.loads((root / "docs/training/source-contract.json").read_text())
+contract = json.loads((root / "docs/training/source-contract.json").read_text(encoding="utf-8"))
 for name, expected in contract["protected_files"].items():
     path = root / name
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
@@ -22,7 +22,7 @@ candidate = contract["candidate_review"]
 assert candidate["state"] == "live_feature_owner_training_preview_only"
 assert candidate["activation_confirmed"] is True and candidate["training_publication"] is False
 assert candidate["source_commit"] == SOURCE
-draft = (root / candidate["lesson_draft"]).read_text()
+draft = (root / candidate["lesson_draft"]).read_text(encoding="utf-8")
 assert "owner review only (live feature, practice preview)" in draft
 assert {row["id"] for row in BREAKFAST_PREVIEW_LESSONS} == {"BF-CASHIER-01", "BF-KITCHEN-01"}
 for lesson_id in ("BF-RECEPTION-01", "BF-CASHIER-01", "BF-KITCHEN-01"):

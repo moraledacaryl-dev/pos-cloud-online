@@ -29,7 +29,9 @@ jobs:
         with: {ref: '${{ github.event.pull_request.head.sha || github.sha }}', fetch-depth: 2, persist-credentials: false}
       - name: Verify exact reviewed course source for branch package request
         if: github.event_name == 'push'
-        run: git diff --exit-code 93fc136f3ae993a218c2693ec84e4ab4d5198c59 HEAD -- . ':(exclude).github/workflows/pos-training.yml'
+        run: |
+          git diff --exit-code 251a335e2eeb4ebd3a172815ab80aa5968e90470 HEAD -- . ':(exclude).github/workflows/pos-training.yml' ':(exclude)scripts/training/source-contract.py'
+          test "$(git rev-parse HEAD:scripts/training/source-contract.py)" = 'f9484b4dee53dd0ac67db648d0bfa5eb7ae17ec2'
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with: {python-version: '3.12'}
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
