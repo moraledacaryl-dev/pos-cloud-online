@@ -59,7 +59,7 @@ jobs:
         working-directory: backend
         run: |
           alembic upgrade head
-          alembic current | grep 0015_order_create_idempotency
+          alembic current | grep 0016_breakfast_reservation
           alembic check
       - name: Start isolated synthetic Inventory receiver
         working-directory: backend

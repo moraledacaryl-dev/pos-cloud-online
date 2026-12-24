@@ -70,6 +70,7 @@ def values(seed, mode):
         mode=mode,
         discount="20.00",
         partial_refund="30.00",
+        breakfast_actor_id=rng.randrange(100_000_000, 2_000_000_000),
     )
 
 
@@ -82,6 +83,7 @@ def prepare(path, lesson, fixture, role):
     with Session(engine) as db:
         ensure_permissions_seed(db)
         actor = User(
+            id=fixture["breakfast_actor_id"] if lesson["kind"].startswith("breakfast") else None,
             username="practice",
             full_name="Practice colleague",
             role=role,
@@ -142,6 +144,13 @@ def prepare(path, lesson, fixture, role):
             db.commit()
         fixture.update(actor=actor.id, register=drawer.id, item_id=item.id)
         kind = lesson["kind"]
+        if kind.startswith("breakfast"):
+            from training.breakfast import prepare_breakfast
+            fixture["breakfast_role"] = role
+            result = prepare_breakfast(db, fixture, kind)
+            db.close()
+            engine.dispose()
+            return result
         if kind not in {"open", "final"}:
             session = open_register_session(
                 db,
@@ -275,6 +284,9 @@ def prepare(path, lesson, fixture, role):
 
 def verify(db, lesson, fixture, events):
     kind = lesson["kind"]
+    if kind.startswith("breakfast"):
+        from training.breakfast import verify_breakfast
+        return verify_breakfast(db, lesson, fixture)
     actual = []
 
     def check(ok, message):

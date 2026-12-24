@@ -19,7 +19,8 @@ BACKEND = Path(__file__).resolve().parents[1]
 PREVIOUS = "0012_catalog_pricing_rules"
 PRICING = "0013_generic_selling_rules"
 PASSWORD = "0014_staff_password_change"
-CURRENT = "0015_order_create_idempotency"
+ORDER_IDENTITY = "0015_order_create_idempotency"
+CURRENT = "0016_breakfast_reservation"
 TABLES = (
     "users", "outlets", "registers", "register_sessions", "catalog_items",
     "pos_orders", "pos_order_lines", "pos_order_payments",
@@ -70,7 +71,7 @@ def db_state(url: str) -> tuple[str, set[str], dict[str, tuple[int, str]]]:
             expr = ("to_jsonb(t) - 'pricing_tags_json' - 'conditional_prices_json'"
                     if table == "catalog_items" else
                     "to_jsonb(t) - 'must_change_password'" if table == "users" else
-                    "to_jsonb(t) - 'creation_payload_digest'" if table == "pos_orders" else "to_jsonb(t)")
+                    "to_jsonb(t) - 'creation_payload_digest' - 'breakfast_reservation_id' - 'breakfast_booking_key'" if table == "pos_orders" else "to_jsonb(t)")
             rows = [
                 row[0] for row in conn.execute(
                     f"SELECT {expr} FROM {table} t ORDER BY id"
@@ -102,8 +103,10 @@ def verify(url: str, revision: str, baseline: dict[str, tuple[int, str]]) -> Non
     assert actual == revision, (actual, revision)
     for field in ("pricing_tags_json", "conditional_prices_json"):
         assert (field in columns) == (revision != PREVIOUS), (field, revision)
-    assert ("must_change_password" in columns) == (revision in {PASSWORD, CURRENT})
-    assert ("creation_payload_digest" in columns) == (revision == CURRENT)
+    assert ("must_change_password" in columns) == (revision in {PASSWORD, ORDER_IDENTITY, CURRENT})
+    assert ("creation_payload_digest" in columns) == (revision in {ORDER_IDENTITY, CURRENT})
+    for field in ("breakfast_reservation_id", "breakfast_booking_key"):
+        assert (field in columns) == (revision == CURRENT), (field, revision)
     if revision == CURRENT:
         with psycopg.connect(url) as conn:
             assert conn.execute("SELECT count(*) FROM users WHERE must_change_password").fetchone()[0] == 0
@@ -203,6 +206,22 @@ def main() -> None:
         conn.execute("UPDATE pos_orders SET creation_payload_digest = NULL WHERE order_no = 'PASS16-SALE-1'")
     verify(url, CURRENT, baseline)
     print("PASS16_ORDER_CREATION_IDENTITY_DOWNGRADE_REFUSED=PASS", flush=True)
+
+    # Prove the latest populated evidence cannot be dropped by a rollback.
+    migrate(url, "downgrade", ORDER_IDENTITY)
+    verify(url, ORDER_IDENTITY, baseline)
+    migrate(url, "upgrade", CURRENT)
+    verify(url, CURRENT, baseline)
+    with psycopg.connect(url) as conn:
+        conn.execute("UPDATE pos_orders SET breakfast_reservation_id = %s, breakfast_booking_key = %s WHERE order_no = 'PASS16-SALE-1'", ("00000000-0000-4000-8000-000000000001", "fixture:1"))
+    migrate(url, "downgrade", ORDER_IDENTITY, expect_failure=True,
+            refusal="Preserve breakfast reservation evidence")
+    assert db_state(url)[0] == CURRENT
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT breakfast_reservation_id FROM pos_orders WHERE order_no = 'PASS16-SALE-1'").fetchone()[0] == "00000000-0000-4000-8000-000000000001"
+        conn.execute("UPDATE pos_orders SET breakfast_reservation_id = NULL, breakfast_booking_key = NULL WHERE order_no = 'PASS16-SALE-1'")
+    verify(url, CURRENT, baseline)
+    print("PASS16_BREAKFAST_EVIDENCE_DOWNGRADE_REFUSED=PASS", flush=True)
 
     print(f"MIGRATION_CYCLE_ELAPSED_SECONDS={int(time.monotonic() - started)}")
     print("PASS16_SYNTHETIC_MIGRATION_REHEARSAL=PASS")

@@ -58,7 +58,7 @@ For a real approved restore rehearsal on isolated infrastructure, set all of the
 - `BACKUP_FILE`: path to a locally secured, authorized PostgreSQL custom-format backup;
 - `NON_PRODUCTION_CONFIRM=I_CONFIRM_NON_PRODUCTION_RESTORE_TARGET`;
 - `TARGET_DATABASE_URL`: a connection URI to a **new empty** loopback PostgreSQL database whose name starts with `pos_pass16_restore_` (for example `postgresql://user@127.0.0.1:5432/pos_pass16_restore_drill`);
-- `EXPECTED_HEAD`: the specific Alembic revision expected **inside that backup**, such as `0015_order_create_idempotency` for the current schema; this must be reviewed for every new release rather than inheriting a stale default.
+- `EXPECTED_HEAD`: the specific Alembic revision expected **inside that backup**, such as `0016_breakfast_reservation` for the current schema; this must be reviewed for every new release rather than inheriting a stale default.
 
 The runner blocks missing confirmation, missing expected head, unsafe target names/hosts and non-empty public schemas. Localhost checks alone cannot establish that an SSH tunnel or a database operator has not redirected the connection: verify infrastructure routing, isolation and disposable nature of the **actual database** before giving confirmation. A successful synthetic drill does not satisfy this checklist's measured production-derived RTO/RPO or restored-business-data reconciliation.
 

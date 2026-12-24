@@ -1,7 +1,7 @@
 """Employee copy and source-backed tasks; assessment answers stay on the server."""
 
 VERSION = "2026.12.24.3"
-SOURCE = "615f1161c654a43856f3def3a4ff5e0bd8db7ccc"
+SOURCE = "2ff4a6bbb46f034589da78b447b3ac2b20617fdc"
 ROLES = {"cashier": "Cashier", "kitchen": "Kitchen", "cafe": "Café / barista", "manager": "Shift supervisor"}
 MODULES = {
     "A": "Start your shift",
@@ -938,12 +938,48 @@ lesson(
     "No. Extra drawer cash is a cash movement, not a sale.",
     ["Yes. All cash coming in is sales.", "Yes, but only when the shift is closed."],
 )
+
+# Stable new lesson keys, visible only in an explicitly launched owner preview.
+lesson(
+    "BF-CASHIER-01", "B", "Take a room breakfast", COUNTER, "breakfastcash", "/breakfast",
+    "Practice Room 201: Guest 1 orders included pancakes, No butter. Guest 2 will order later. Add Guest 3's paid pancakes, Extra egg, No syrup, plus one Practice Coffee. Pay the confirmed amount once.",
+    ["Open Room Breakfast and choose the open register and Practice Room 201.",
+     "Choose Guest 1, Practice Pancakes, and note No butter. Leave Guest 2 for later.",
+     "Add a paid guest, Practice Pancakes, Extra egg, and note No syrup.",
+     "Add one Practice Coffee. Review the displayed price and send to kitchen.",
+     "Pay once using cash or the same verified room."],
+    "Use the current displayed extra breakfast fee. Included meals and free notes cost nothing; charge priced extras once.",
+    "If the send fails, retry the saved request. Never charge a different room or repeat a completed payment.",
+    "One of two included guests orders now. What do you do?",
+    "Use only that guest's slot and leave the other available.",
+    ["Use both included slots now.", "Charge the included guest the extra breakfast price."],
+)
+lesson(
+    "BF-KITCHEN-01", "E", "Cook each guest's breakfast", KITCHEN, "breakfastkitchen", "/kitchen",
+    "Find Practice Room 201 breakfast. Make Guest 1's pancakes with No butter; mark that meal Started, Ready and Served. Leave all other lines unchanged.",
+    ["Open Kitchen and choose Kitchen station or All.", "Read Guest 1's own note: No butter.",
+     "Tap Start, then Ready when the meal is prepared.", "Open Ready and tap Served after handoff.",
+     "Keep the other guest meals and cafe add-on separate."],
+    "Each guest's note stays on their own dish. Kitchen does not need payment details.",
+    "If any note is unclear, ask the cashier rather than guessing.",
+    "Guest 2 asks for egg well done. Does it apply to every guest?",
+    "No, only Guest 2.", ["Yes, all guests.", "Remove the note."],
+)
+BREAKFAST_PREVIEW_LESSONS = LESSONS[-2:]
+del LESSONS[-2:]
+
 LESSONS.sort(key=lambda row: row["module"])
 
 BY_ID = {row["id"]: row for row in LESSONS}
 
 
 def for_role(lesson, role):
+    if lesson["id"] == "BF-KITCHEN-01" and role == "cafe":
+        return {**lesson,
+                "task": "Find the breakfast ticket. Use Cafe station and prepare the separate Practice Coffee add-on. Start, Ready and Served; leave all guest meals unchanged.",
+                "steps": ["Open Kitchen and choose Cafe station.", "Find the separate Breakfast add-on: Practice Coffee.",
+                          "Tap Start, then Ready when prepared.", "Open Ready and tap Served after handoff.",
+                          "Leave the other kitchen guest meals unchanged."]}
     if role != "kitchen":
         return lesson
     if lesson["id"] == "find-work":
