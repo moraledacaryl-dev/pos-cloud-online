@@ -72,8 +72,12 @@ def test_deploy_validates_environment_before_backups_or_services():
     workflow = (ROOT / '.github/workflows/deploy-pos.yml').read_text()
     assert 'python3 "$DEPLOY_TARGET_GATE_SCRIPT" validate-url' in release
     assert 'python3 "$DEPLOY_TARGET_GATE_SCRIPT" validate-runtime' in release
-    assert release.index('validate-runtime') < release.index('run_production_backup\n\n')
-    assert release.index('validate-runtime') < release.index('git switch --detach "$EXPECTED_COMMIT"')
+    runtime_gate = release.index('validate-runtime')
+    backup = release.index('\nrun_production_backup\n')
+    rollback_armed = release.index('\nDEPLOY_ROLLBACK_ARMED=true\n')
+    checkout = release.index('git switch --detach "$EXPECTED_COMMIT"')
+    stop_services = release.index('systemctl stop pos-frontend pos-sync-worker pos-backend')
+    assert runtime_gate < backup < rollback_armed < checkout < stop_services
     assert 'Verify destination URL before opening SSH' in workflow
     assert 'Checkout deploy target gate' in workflow
     assert workflow.index('Verify destination URL before opening SSH') < workflow.index('Deploy and certify exact SHA')
