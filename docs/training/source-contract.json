@@ -95,8 +95,8 @@
   },
   "reviewed_candidate_scope": "POS #147 room-charge verified identity and independent authorization, manual settlement evidence, kitchen recall/staggered service, dashboard indicator lesson; production code remains unchanged by this training-only patch.",
   "candidate_review": {
-    "source_commit": "386554229f6f356b79ec78c9bd041a8a44ba603d",
-    "accounting_source_commit": "fe72ca7290ea4b973899728e4c149e99cf0e6033",
+    "source_commit": "29e13d3042261296b967b637789520f07534a645",
+    "accounting_source_commit": "51be0798514c4fa36ee5919021927fa780209a97",
     "state": "owner_review_only",
     "activation_confirmed": false,
     "lesson_draft": "docs/training/BREAKFAST-OWNER-REVIEW.md"
