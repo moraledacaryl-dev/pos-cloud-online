@@ -5,7 +5,7 @@ export const ROLE_PERMISSION_FALLBACKS = {
     'dashboard.view', 'pos.use', 'orders.manage', 'orders.void', 'catalog.view', 'catalog.manage',
     'recipes.view', 'recipes.manage',
     'registers.view', 'registers.manage', 'sessions.manage', 'cash.manage', 'kitchen.view',
-    'room_charges.view', 'room_charges.manage', 'sync.view', 'sync.manage', 'settings.manage',
+    'room_charges.view', 'room_charges.manage', 'room_charges.verify_booking', 'room_charges.post_settlement', 'sync.view', 'sync.manage', 'settings.manage',
     'reports.view', 'audit.view', 'approvals.view', 'approvals.manage',
   ],
   cashier: [

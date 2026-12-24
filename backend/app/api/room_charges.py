@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_any_permissions
+from app.api.deps import require_any_permissions, require_permissions
 from app.db.database import get_db
 from app.schemas.common import InHouseBookingSnapshotCreate, InHouseBookingSnapshotUpdate, RoomChargePostingStatusUpdate
 from app.services.approval_guard import consume_protected_approval, reject_legacy_client_approver
@@ -14,7 +14,7 @@ from app.services.pos_service import (
     update_in_house_booking_snapshot,
     update_room_charge_posting_status,
 )
-from app.services.room_charge_policy import validate_room_charge_status_update
+from app.services.room_charge_policy import validate_manual_room_charge_evidence, validate_room_charge_status_update
 
 router = APIRouter()
 
@@ -57,7 +57,7 @@ def in_house_bookings(stay_date: str | None = None, room_number: str | None = No
 
 
 @router.post('/in-house-bookings')
-def add_in_house_booking(payload: InHouseBookingSnapshotCreate, db: Session = Depends(get_db), user=Depends(require_any_permissions('room_charges.manage', 'orders.manage'))):
+def add_in_house_booking(payload: InHouseBookingSnapshotCreate, db: Session = Depends(get_db), user=Depends(require_permissions('room_charges.verify_booking'))):
     try:
         return create_in_house_booking_snapshot(db, payload)
     except ValueError as e:
@@ -66,7 +66,7 @@ def add_in_house_booking(payload: InHouseBookingSnapshotCreate, db: Session = De
 
 
 @router.put('/in-house-bookings/{snapshot_id}')
-def edit_in_house_booking(snapshot_id: int, payload: InHouseBookingSnapshotUpdate, db: Session = Depends(get_db), user=Depends(require_any_permissions('room_charges.manage', 'orders.manage'))):
+def edit_in_house_booking(snapshot_id: int, payload: InHouseBookingSnapshotUpdate, db: Session = Depends(get_db), user=Depends(require_permissions('room_charges.verify_booking'))):
     try:
         return update_in_house_booking_snapshot(db, snapshot_id, payload)
     except ValueError as e:
@@ -83,11 +83,12 @@ def room_charge_detail(posting_id: int, db: Session = Depends(get_db), user=Depe
 
 
 @router.post('/{posting_id}/status')
-def room_charge_status(posting_id: int, payload: RoomChargePostingStatusUpdate, db: Session = Depends(get_db), current_user=Depends(require_any_permissions('room_charges.manage', 'orders.manage'))):
+def room_charge_status(posting_id: int, payload: RoomChargePostingStatusUpdate, db: Session = Depends(get_db), current_user=Depends(require_permissions('room_charges.post_settlement'))):
     try:
         reject_legacy_client_approver(payload)
         current = get_room_charge_posting(db, posting_id)
         validate_room_charge_status_update(current, payload)
+        validate_manual_room_charge_evidence(current, payload)
         target = str(payload.posting_status or '').strip().lower().replace(' ', '_')
         approval_type = None
         if target == 'disputed':
