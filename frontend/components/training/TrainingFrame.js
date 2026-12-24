@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 import AppShell from '../AppShell';
 import { CurrentUserProvider } from '../../lib/useCurrentUser';
 import PracticeCoach from './PracticeCoach';
-import { ENABLED } from './api';
+import { ENABLED, trainingApi, attemptId } from './api';
 import './training.css';
 
 export default function TrainingFrame({ children }) {
@@ -13,6 +13,9 @@ export default function TrainingFrame({ children }) {
   useEffect(() => {
     if (!ENABLED) return;
     if (pathname === '/login' || pathname === '/change-password') window.location.replace('/training');
+    if (pathname === '/breakfast') trainingApi('/me').then(data => {
+      if (data.attempt?.id !== attemptId() || data.attempt?.lesson !== 'BF-CASHIER-01') window.location.replace('/training');
+    }).catch(() => window.location.replace('/training'));
     function keepPracticeLocal(event) {
       const link = event.target.closest?.('a');
       if (!link?.href) return;

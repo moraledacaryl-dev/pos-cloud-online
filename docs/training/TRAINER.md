@@ -1,6 +1,6 @@
 # POS Training — trainer guide
 
-This is a separate practice application building the POS screens reviewed at source revision `446e464a71793cf5f5b5777edc98b77c1e549a3a`. It uses the actual POS screens and business rules with fictional records. It does not contact Accounting, Inventory, Operations, Beds24 or payment services. Normal integration health is a labelled training fixture; it is not a live connectivity result. Kitchen refreshes use a participant-bound local stream.
+This is a separate practice application building the POS screens reviewed at source revision `615f1161c654a43856f3def3a4ff5e0bd8db7ccc`. It uses the actual POS screens and business rules with fictional records. It does not contact Accounting, Inventory, Operations, Beds24 or payment services. Normal integration health is a labelled training fixture; it is not a live connectivity result. Kitchen refreshes use a participant-bound local stream.
 
 ## Set up the computer
 
@@ -44,3 +44,30 @@ Close an earlier POS Training window before opening another. Other training appl
 ## Verification files
 
 `RELEASE.json` identifies the compiled source, course version, production baseline and platform. `SHA256SUMS.txt` verifies the package file. `TRAINING-VERIFICATION.json` records native startup, employee browser checks, fresh login after restart and preservation of the learner, attempt, notes, workspace and private keys. Screenshots and source test results are retained in the GitHub build artifacts.
+
+Owner-review source update: 615f1161 has verified booking selection, independent verify/post-settlement access, safe Recall and daily dashboard indicators. The dashboard video and new role previews remain unapproved; no manifest enables them. Do not assign or publish until owner review.
+
+## Breakfast owner preview (not published to employees)
+
+The actual Room Breakfast workflow was activated on POS source
+`2ff4a6bbb46f034589da78b447b3ac2b20617fdc` (protected run 51677014561).
+The base employee course stays version 2026.12.24.3 with 45 existing lesson
+IDs; all histories, approved media and assessments remain in place.
+Only an explicitly launched local owner preview
+(`POS_TRAINING_BREAKFAST_PREVIEW=1`) exposes the two reserved breakfast
+practice IDs. No live keys, connection, real guest data, or external calls
+are used. Trainer unlock is required per eligible named practice learner.
+If an approved, hash-verified video exists, the video acknowledgment and
+questions must pass first, then the trainer opens that lesson. The preview
+may be reviewed without an approved video only in the explicit owner test
+mode; do not distribute that mode or publish any pending video to staff.
+Each practice opens a new fictional, independent booking/entitlement and
+real local POS order/KDS record. The owner may review cashier and kitchen
+practice before deciding on media approval and release. Reception allowance
+practice belongs to Accounting training; no fake Accounting production
+connection is used in the POS training app.
+
+The hosted training gate runs both the original course/browser checks and
+the separate breakfast owner-preview cashier desktop and kitchen tablet
+checks. A normal course never exposes the preview lessons or breakfast
+practice navigation.

@@ -13,11 +13,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from training.curriculum import BY_ID, LESSONS, MODULES, ROLES, SOURCE, VERSION, for_role
+from training.curriculum import BREAKFAST_PREVIEW_LESSONS, BY_ID, LESSONS, MODULES, ROLES, SOURCE, VERSION, for_role
+from training.media import MediaCatalogue
 from training.safety import configure, install_network_guard
 from training.store import Store, hash_pin, valid_pin
 
@@ -31,7 +32,7 @@ ACCOUNTS = [
 ]
 
 
-def create_app(root: Path, guard_network=True):
+def create_app(root: Path, guard_network=True, breakfast_preview=None):
     root = configure(root)
     if guard_network:
         install_network_guard()
@@ -42,6 +43,11 @@ def create_app(root: Path, guard_network=True):
     from training.scenarios import engine_for, prepare, values, verify
 
     store = Store(root)
+    preview_enabled = os.environ.get("POS_TRAINING_BREAKFAST_PREVIEW") == "1" if breakfast_preview is None else bool(breakfast_preview)
+    preview_ids = {row["id"] for row in BREAKFAST_PREVIEW_LESSONS}
+    course_lessons = LESSONS + (BREAKFAST_PREVIEW_LESSONS if preview_enabled else [])
+    course_by_id = {**BY_ID, **{row["id"]: row for row in BREAKFAST_PREVIEW_LESSONS}}
+    media = MediaCatalogue(root, {row["id"]: row for row in course_lessons})
     app = FastAPI(title="Hidden Oasis POS Training", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store = store
 
@@ -58,6 +64,8 @@ def create_app(root: Path, guard_network=True):
         if free and free["version"] == VERSION and supplied == free["id"]:
             return learner, free
         attempt = store.attempt(learner)
+        if attempt and attempt["lesson"] in preview_ids and not preview_enabled:
+            raise HTTPException(403, "Breakfast practice is owner preview only.")
         if not attempt or attempt["version"] != VERSION:
             raise HTTPException(409, "Choose a current lesson from your course.")
         if (write or supplied) and supplied != attempt["id"]:
@@ -94,11 +102,12 @@ def create_app(root: Path, guard_network=True):
         response.set_cookie(COOKIE, store.token(learner_id), httponly=True, samesite="strict", max_age=180 * 86400)
 
     def public_attempt(attempt):
-        if not attempt:
+        if not attempt or attempt["lesson"] in preview_ids and not preview_enabled:
             return None
         learner = store.learner(attempt["learner_id"])
-        lesson = for_role(BY_ID[attempt["lesson"]], learner["role"])
+        lesson = for_role(course_by_id[attempt["lesson"]], learner["role"])
         fixture = attempt["fixture"]
+        prelesson = bool(attempt.get("prelesson_revision"))
         rng = random.Random(attempt["id"])
         choices = [lesson["correct"], *lesson["wrong"]]
         rng.shuffle(choices)
@@ -113,6 +122,7 @@ def create_app(root: Path, guard_network=True):
             module=lesson["module"],
             kind=lesson["kind"],
             mode=attempt["mode"],
+            prelesson=prelesson,
             status=attempt["status"],
             step=attempt["step"],
             hints=attempt["hints"],
@@ -120,23 +130,37 @@ def create_app(root: Path, guard_network=True):
             answer=attempt["answer"],
             task=lesson["task"].format(**fixture),
             route=lesson["route"],
-            steps=[s.format(**fixture) for s in lesson["steps"]] if attempt["mode"] in {"guided", "review"} or attempt["hints"] else [],
-            rule=lesson["rule"],
-            problem=lesson["problem"] if attempt["mode"] != "independent" or attempt["hints"] else "",
-            question=lesson["question"],
-            choices=[dict(id=choice_key(s), text=s) for s in choices],
+            steps=[s.format(**fixture) for s in lesson["steps"]] if (not prelesson and attempt["mode"] in {"guided", "review"}) or attempt["hints"] else [],
+            rule=lesson["rule"] if not prelesson or attempt["hints"] or attempt["status"] != "active" else "",
+            problem=lesson["problem"] if not prelesson and (attempt["mode"] != "independent" or attempt["hints"]) or prelesson and attempt["hints"] else "",
+            question="" if prelesson else lesson["question"],
+            choices=[] if prelesson else [dict(id=choice_key(s), text=s) for s in choices],
             result=attempt["result"],
         )
 
+    def preview_unlocked(learner, lesson):
+        return bool(store.one("SELECT lesson FROM breakfast_preview_unlocks WHERE learner_id=? AND lesson=? AND version=?",
+                              (learner["id"], lesson["id"], VERSION)))
+
+    def preview_status(learner):
+        if not preview_enabled:
+            return []
+        entries = media.entries(learner["role"])
+        return [{"lesson": row["id"], "title": row["title"], "unlocked": preview_unlocked(learner, row),
+                 "media_approved": row["id"] in entries,
+                 "prelesson_passed": bool(prelesson_state(learner, row, entries[row["id"]])["passed"]) if row["id"] in entries else False}
+                for row in BREAKFAST_PREVIEW_LESSONS if learner["role"] in row["roles"]]
+
     def report(learner):
         history = store.history(learner["id"])
-        assigned = [row for row in LESSONS if learner["role"] in row["roles"]]
+        assigned = [row for row in course_lessons if learner["role"] in row["roles"]]
         passed = {
             h["lesson"]
             for h in history
             if h["version"] == VERSION
             and h["status"] == "passed"
-            and ((h["mode"] == "independent" and h["hints"] == 0) or (h["mode"] == "review" and BY_ID[h["lesson"]]["kind"] == "read"))
+            and h["lesson"] in {row["id"] for row in assigned}
+            and ((h["mode"] == "independent" and h["hints"] == 0) or (h["mode"] == "review" and course_by_id[h["lesson"]]["kind"] == "read"))
         }
         complete = all(row["id"] in passed for row in assigned)
         reviews = store.all(
@@ -145,6 +169,7 @@ def create_app(root: Path, guard_network=True):
         )
         return dict(
             learner=learner,
+            breakfast_preview=preview_status(learner),
             history=history,
             completed=sorted(passed),
             total=len(assigned),
@@ -201,7 +226,7 @@ def create_app(root: Path, guard_network=True):
 
                 permitted = (
                     allowed_free_change(path, method, learner["role"]) if attempt["mode"] == "free"
-                    else allowed_change(path, method, BY_ID[attempt["lesson"]], attempt["fixture"])
+                    else allowed_change(path, method, course_by_id[attempt["lesson"]], attempt["fixture"])
                 )
                 if not permitted:
                     return reject(403, "This change is outside the current practice. Your saved work was kept.")
@@ -228,7 +253,7 @@ def create_app(root: Path, guard_network=True):
 
     @app.get("/api/training/catalogue")
     def catalogue():
-        public = [{k: v for k, v in row.items() if k not in {"correct", "wrong", "steps", "task"}} for row in LESSONS]
+        public = [{k: v for k, v in row.items() if k not in {"correct", "wrong", "steps", "task"}} for row in course_lessons]
         return dict(
             environment="isolated-training",
             instance=os.environ.get("POS_TRAINING_LAUNCH_NONCE", ""),
@@ -237,7 +262,120 @@ def create_app(root: Path, guard_network=True):
             modules=MODULES,
             lessons=public,
             source=SOURCE,
+            breakfast_owner_preview=preview_enabled,
         )
+
+
+    # A clip is only available after packaging an explicit, hash-verified local
+    # approval manifest. The viewing acknowledgment is self-reported, not telemetry.
+    def media_lesson(request, lesson_id):
+        learner = identity(request)
+        lesson = course_by_id.get(lesson_id)
+        if not lesson or learner["role"] not in lesson["roles"] or lesson["id"] in preview_ids and not preview_enabled:
+            raise HTTPException(403, "Choose a lesson assigned to your duty.")
+        entry = media.entries(learner["role"]).get(lesson_id)
+        if not entry:
+            raise HTTPException(404, "This lesson video has not been published.")
+        return learner, for_role(lesson, learner["role"]), entry
+
+    def prelesson_state(learner, lesson, entry):
+        return store.one(
+            "SELECT acknowledged,passed FROM prelessons WHERE learner_id=? AND lesson=? AND version=? AND revision=?",
+            (learner["id"], lesson["id"], VERSION, entry["revision"]),
+        ) or {"acknowledged": 0, "passed": 0}
+
+    # Existing curriculum decision check plus a distinct transfer/safety scenario.
+    module_scenarios = {
+        "A": ("A previous cashier left their session open. What should you do?", "Ask the lead to verify the correct drawer and session before recording sales.", ["Use whichever session is open.", "Enter a second session to avoid checking."]),
+        "B": ("The guest changes the order after you have saved it. What is the safe first action?", "Open and verify the existing order and coordinate any affected kitchen items.", ["Create a second order for all the same items.", "Ignore the change until payment."]),
+        "C": ("Payment confirmation disappears during a connection problem. What comes first?", "Verify the original payment/order status before accepting or retrying payment.", ["Charge the guest again immediately.", "Treat a blank screen as a confirmed payment."]),
+        "D": ("A room or guest cannot be verified. What should you do?", "Stop the room charge and ask the responsible lead to verify the correct folio.", ["Charge any room with a similar name.", "Enter an invented room number."]),
+        "E": ("A ticket ingredient is unclear. What is the safest action?", "Check the approved recipe and confirm the concern with the lead before service.", ["Guess from a similar dish.", "Mark it served to clear the queue."]),
+        "F": ("The transaction has already been paid. What is the safe correction process?", "Have the authorized supervisor verify the original transaction and approved correction.", ["Delete the original record.", "Record an unrelated new sale."]),
+        "G": ("The drawer amount differs from the expected amount. What is the right response?", "Record the actual verified amount and report the discrepancy.", ["Adjust the amount to match the expected balance.", "Leave the discrepancy for the next shift."]),
+        "H": ("An unresolved order or payment remains at the end of the shift. What comes first?", "Identify the original record and report it during the verified handover.", ["Delete the order to make closing easier.", "Collect it again before looking it up."]),
+        "I": ("A save response times out. What should you do before trying again?", "Check the original transaction and avoid entering a duplicate.", ["Create a new transaction immediately.", "Assume every timeout means nothing was saved."]),
+        "J": ("You find a task you have not been authorized to perform. What is the correct action?", "Ask your supervisor before making the change.", ["Borrow a colleague's password.", "Complete it without recording the reason."]),
+    }
+
+    def prelesson_questions(lesson, learner, entry):
+        follow_up = module_scenarios[lesson["module"]]
+        if lesson["id"] == "BF-CASHIER-01":
+            follow_up = ("The displayed extra breakfast fee changed. Which amount do you use?",
+                         "Review and use the current confirmed amount.", ["Always use yesterday's fee.", "Type any amount."])
+        elif lesson["id"] == "BF-KITCHEN-01":
+            follow_up = ("When do you tap Served?", "After handing off the completed assigned item.",
+                         ["When you first start cooking.", "For all meals when one is ready."])
+        scenarios = [(lesson["question"], lesson["correct"], lesson["wrong"]), follow_up]
+        # Avoid repeating an identical question. Answers stay on the server; IDs
+        # are unpredictable per learner/revision, not a correctness indicator.
+        if lesson["id"] == "daily-indicators":
+            scenarios[1] = ("Which refunds are subtracted from Net sales · today’s orders?", "Refunds recorded on today’s settled orders.", ["All refunds ever recorded.", "Any refund from an older order that was processed today."])
+        elif lesson["id"] in {"partial-ready","serve","kitchen-final"}:
+            scenarios[1] = ("A dish marked Ready needs more work. What do you select?", "Recall, check the dish again, then mark Ready once finished.", ["Served, so the cook can start again.", "Ready again without checking."])
+        elif lesson["id"] in {"room-charge","wrong-guest","folio-status"}:
+            scenarios[1] = ("The cashier cannot find a current verified guest. What happens?", "Stop and ask assigned Reception or the supervisor to verify the booking.", ["Make up guest details and send the charge.", "Choose an old booking in the same room."])
+        elif lesson["id"] == "acknowledge":
+            scenarios[1] = ("Do the Bar and Expo station filters set account permissions?", "No. They filter tickets; the owner sets access.", ["Yes. Selecting Bar disables the register.", "Yes. Selecting Expo creates a new staff role."])
+        items = []
+        for index, (question, correct, wrong) in enumerate(scenarios):
+            salt = learner["id"] + entry["revision"] + lesson["id"] + str(index)
+            def key(value):
+                return hashlib.sha256((salt + value).encode()).hexdigest()[:32]
+            choices = [correct, *wrong]
+            random.Random(salt).shuffle(choices)
+            items.append(({"id": str(index), "question": question, "choices": [{"id": key(c), "text": c} for c in choices]}, key(correct)))
+        return items
+
+    @app.get("/api/training/videos")
+    def videos(request: Request):
+        learner = identity(request)
+        available = media.entries(learner["role"])
+        return {"videos": [
+            {"lesson": row["id"], "title": row["title"], "module": row["module"],
+             "published": row["id"] in available,
+             "revision": available[row["id"]]["revision"] if row["id"] in available else None}
+            for row in course_lessons if learner["role"] in row["roles"]
+        ]}
+
+    @app.get("/api/training/video/{lesson_id}")
+    def video(lesson_id: str, request: Request):
+        _, _, entry = media_lesson(request, lesson_id)
+        return FileResponse(entry["path"], media_type="video/mp4")
+
+    @app.get("/api/training/prelesson/{lesson_id}")
+    def prelesson(lesson_id: str, request: Request):
+        learner, lesson, entry = media_lesson(request, lesson_id)
+        state = prelesson_state(learner, lesson, entry)
+        return {**state, "revision": entry["revision"],
+                "questions": [row for row, _ in prelesson_questions(lesson, learner, entry)] if state["acknowledged"] else []}
+
+    class PrelessonAnswer(BaseModel):
+        revision: str = Field(max_length=64)
+        answers: dict[str, str] = Field(default_factory=dict)
+
+    @app.post("/api/training/prelesson/{lesson_id}/acknowledge")
+    def acknowledge(lesson_id: str, payload: PrelessonAnswer, request: Request):
+        learner, lesson, entry = media_lesson(request, lesson_id)
+        if payload.revision != entry["revision"]:
+            raise HTTPException(409, "The video changed. Reopen the lesson.")
+        store.execute(
+            "INSERT INTO prelessons(learner_id,lesson,version,revision,acknowledged) VALUES (?,?,?,?,1) ON CONFLICT(learner_id,lesson,version,revision) DO UPDATE SET acknowledged=1",
+            (learner["id"], lesson["id"], VERSION, entry["revision"]),
+        )
+        return prelesson(lesson_id, request)
+
+    @app.post("/api/training/prelesson/{lesson_id}/check")
+    def check_prelesson(lesson_id: str, payload: PrelessonAnswer, request: Request):
+        learner, lesson, entry = media_lesson(request, lesson_id)
+        if payload.revision != entry["revision"] or not prelesson_state(learner, lesson, entry)["acknowledged"]:
+            raise HTTPException(409, "Watch and acknowledge the current video first.")
+        questions = prelesson_questions(lesson, learner, entry)
+        passed = all(secrets.compare_digest(payload.answers.get(row["id"], ""), correct) for row, correct in questions)
+        if passed:
+            store.execute("UPDATE prelessons SET passed=1 WHERE learner_id=? AND lesson=? AND version=? AND revision=?",
+                          (learner["id"], lesson["id"], VERSION, entry["revision"]))
+        return {"passed": passed, "feedback": "Knowledge check passed. Start a fresh independent practice." if passed else "Review the video and try the questions again. No practice has been scored."}
 
     @app.post("/api/training/enrol")
     def enrol(payload: Enrol, response: Response):
@@ -364,18 +502,28 @@ def create_app(root: Path, guard_network=True):
     @app.post("/api/training/start")
     def start(payload: Start, request: Request, response: Response):
         learner = identity(request)
-        lesson = BY_ID.get(payload.lesson)
-        if not lesson or learner["role"] not in lesson["roles"]:
+        lesson = course_by_id.get(payload.lesson)
+        if not lesson or learner["role"] not in lesson["roles"] or lesson["id"] in preview_ids and not preview_enabled:
             raise HTTPException(403, "Choose a lesson assigned to your duty.")
+        if lesson["id"] in preview_ids and not preview_unlocked(learner, lesson):
+            raise HTTPException(409, "Ask your trainer to open this owner-preview practice after the lesson.")
         if payload.mode not in ({"review"} if lesson["kind"] == "read" else {"guided", "assisted", "independent"}):
             raise HTTPException(422, "Choose a practice stage.")
         history = store.history(learner["id"])
         passed = {h["mode"] for h in history if h["lesson"] == lesson["id"] and h["version"] == VERSION and h["status"] == "passed"}
-        if payload.mode == "assisted" and "guided" not in passed or payload.mode == "independent" and not {"guided", "assisted"} <= passed:
+        entry = media.entries(learner["role"]).get(lesson["id"])
+        revision = None
+        if entry:
+            if payload.mode not in {"independent", "review"}:
+                raise HTTPException(409, "Watch the published video and pass its questions, then start independent practice.")
+            if not prelesson_state(learner, lesson, entry)["passed"]:
+                raise HTTPException(409, "Pass the current video knowledge check before starting practice.")
+            revision = entry["revision"]
+        if not revision and (payload.mode == "assisted" and "guided" not in passed or payload.mode == "independent" and not {"guided", "assisted"} <= passed):
             raise HTTPException(409, "Complete guided practice, then practice with help available.")
         if lesson["module"] == "J":
             completed = set(report(learner)["completed"])
-            required = {row["id"] for row in LESSONS if learner["role"] in row["roles"] and row["module"] != "J"}
+            required = {row["id"] for row in course_lessons if learner["role"] in row["roles"] and row["module"] != "J"}
             if not required <= completed:
                 raise HTTPException(409, "Complete your assigned independent tasks before the final shift.")
         id = str(uuid.uuid4())
@@ -386,8 +534,8 @@ def create_app(root: Path, guard_network=True):
             with store.connect() as db:
                 db.execute("UPDATE attempts SET status='paused' WHERE id=? AND status='active'", (learner["current_attempt"],))
                 db.execute(
-                    "INSERT INTO attempts(id,learner_id,lesson,mode,version,fixture) VALUES (?,?,?,?,?,?)",
-                    (id, learner["id"], lesson["id"], payload.mode, VERSION, json.dumps(fixture)),
+                    "INSERT INTO attempts(id,learner_id,lesson,mode,version,fixture,prelesson_revision) VALUES (?,?,?,?,?,?,?)",
+                    (id, learner["id"], lesson["id"], payload.mode, VERSION, json.dumps(fixture), revision),
                 )
                 db.execute("UPDATE learners SET current_attempt=? WHERE id=?", (id, learner["id"]))
         except Exception:
@@ -422,7 +570,7 @@ def create_app(root: Path, guard_network=True):
         learner, attempt = attempt_for(request, True, lesson_only=True)
         if attempt["status"] != "active":
             return public_attempt(attempt)
-        lesson = for_role(BY_ID[attempt["lesson"]], learner["role"])
+        lesson = for_role(course_by_id[attempt["lesson"]], learner["role"])
         engine = engine_for(root / ("attempt-" + attempt["id"] + ".sqlite"))
         try:
             with Session(engine) as db:
@@ -430,11 +578,12 @@ def create_app(root: Path, guard_network=True):
         finally:
             engine.dispose()
         correct = hashlib.sha256((attempt["id"] + lesson["correct"]).encode()).hexdigest()[:24]
-        checks.append(
-            dict(passed=secrets.compare_digest(attempt["answer"], correct), message="Check the decision question before finishing.")
-        )
+        if not attempt.get("prelesson_revision"):
+            checks.append(
+                dict(passed=secrets.compare_digest(attempt["answer"], correct), message="Check the decision question before finishing.")
+            )
         passed = all(c["passed"] for c in checks)
-        state = "passed_with_help" if passed and attempt["mode"] == "independent" and attempt["hints"] else "passed" if passed else "active"
+        state = "passed_with_help" if passed and (attempt["mode"] == "independent" or attempt.get("prelesson_revision")) and attempt["hints"] else "passed" if passed else "active"
         result = dict(
             passed=passed,
             checks=checks,
@@ -453,7 +602,7 @@ def create_app(root: Path, guard_network=True):
     def resume(payload: Resume, request: Request, response: Response):
         learner = identity(request)
         previous = store.one("SELECT * FROM attempts WHERE id=? AND learner_id=?", (payload.id, learner["id"]))
-        if not previous or previous["version"] != VERSION:
+        if not previous or previous["version"] != VERSION or previous["lesson"] in preview_ids and not preview_enabled:
             raise HTTPException(404, "Choose a current saved attempt from your history.")
         with store.connect() as db:
             db.execute("UPDATE attempts SET status='paused' WHERE id=? AND status='active'", (learner["current_attempt"],))
@@ -469,6 +618,27 @@ def create_app(root: Path, guard_network=True):
     def trainer(request):
         if not secrets.compare_digest(request.headers.get("x-training-trainer", ""), (root / "trainer-key").read_text().strip()):
             raise HTTPException(403, "Enter the trainer access key from the training folder.")
+
+
+    class PreviewUnlock(BaseModel):
+        learner: str
+        lesson: str
+
+    @app.post("/api/training/breakfast-preview/unlock")
+    def unlock_breakfast_preview(payload: PreviewUnlock, request: Request):
+        trainer(request)
+        if not preview_enabled:
+            raise HTTPException(403, "Breakfast practice is owner preview only.")
+        learner = store.learner(payload.learner)
+        lesson = course_by_id.get(payload.lesson)
+        if not learner or not lesson or lesson["id"] not in preview_ids or learner["role"] not in lesson["roles"]:
+            raise HTTPException(422, "Choose the assigned breakfast preview lesson.")
+        entry = media.entries(learner["role"]).get(lesson["id"])
+        if entry and not prelesson_state(learner, lesson, entry)["passed"]:
+            raise HTTPException(409, "Watch the approved video and pass its questions before opening practice.")
+        store.execute("INSERT OR IGNORE INTO breakfast_preview_unlocks(learner_id,lesson,version) VALUES(?,?,?)",
+                      (learner["id"], lesson["id"], VERSION))
+        return report(learner)
 
     @app.get("/api/training/trainer")
     def trainer_report(request: Request):
@@ -509,7 +679,7 @@ def create_app(root: Path, guard_network=True):
                 records = dict(orders=list_orders(db), sessions=list_register_sessions(db), cash_movements=list_cash_movements(db))
         finally:
             engine.dispose()
-        return dict(lesson=BY_ID[attempt["lesson"]]["title"], records=records)
+        return dict(lesson=course_by_id[attempt["lesson"]]["title"], records=records)
 
     class ResetPasscode(BaseModel):
         learner: str
@@ -604,6 +774,46 @@ def create_app(root: Path, guard_network=True):
             "prep_steps": "Review the batch label.\nCount and label the practice portions.",
             "prep_yield": "8 practice portions",
         }
+
+
+    # Replace only the breakfast bridge inside the independent training process.
+    # The live router is still included below, but these earlier exact routes
+    # never contact Accounting or require its credentials.
+    from app.services.breakfast_orders import (
+        BreakfastCreate,
+        BreakfastQuoteChanged,
+        BreakfastUnavailable,
+        create_breakfast_order,
+        list_choices,
+    )
+    from training.breakfast import allowance, gateway
+
+    @app.get("/api/breakfast/choices")
+    def practice_breakfast_choices(request: Request, db: Session = Depends(get_db),
+                                   _=Depends(require_permissions("orders.manage"))):
+        _, attempt = attempt_for(request)
+        if not preview_enabled or attempt["lesson"] != "BF-CASHIER-01":
+            raise HTTPException(403, "Breakfast practice is not part of this task.")
+        fixture = attempt["fixture"]
+        return {"allowances": [allowance(db, fixture)], "catalog": list_choices(db), "service_date": fixture["date"]}
+
+    @app.post("/api/breakfast/orders")
+    def practice_breakfast_order(payload: BreakfastCreate, request: Request, db: Session = Depends(get_db),
+                                 user=Depends(require_permissions("orders.manage"))):
+        _, attempt = attempt_for(request, True)
+        if not preview_enabled or attempt["lesson"] != "BF-CASHIER-01":
+            raise HTTPException(403, "Breakfast practice is not part of this task.")
+        try:
+            return create_breakfast_order(db, payload, user.id, gateway=gateway(db, attempt["fixture"]))
+        except BreakfastQuoteChanged as exc:
+            db.rollback()
+            raise HTTPException(409, {"code": "breakfast_quote_changed", "message": str(exc)}) from exc
+        except BreakfastUnavailable as exc:
+            db.rollback()
+            raise HTTPException(503, str(exc)) from exc
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(400, str(exc)) from exc
 
     app.include_router(api_router, prefix="/api")
     return app
