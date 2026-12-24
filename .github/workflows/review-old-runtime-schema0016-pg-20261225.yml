@@ -1,0 +1,37 @@
+name: Old POS additive migration compatibility
+on:
+  push:
+    branches: [review/pos-old-runtime-schema0016-pg-cert-20261225]
+permissions:
+  contents: read
+jobs:
+  synthetic-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: synthetic
+          POSTGRES_PASSWORD: synthetic
+          POSTGRES_DB: synthetic
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://synthetic:synthetic@localhost:5432/synthetic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact prior POS runtime and additive migration in disposable database
+        run: |
+          cp backend/verify_old_runtime_at_0016.py "$RUNNER_TEMP/verify_old_runtime_at_0016.py"
+          git checkout --detach 109433b81e4d3ecf04d3701a50d620a7b4fe8441
+          test "$(git rev-parse HEAD^{tree})" = d1628ff7383bd00bd75286574cd7168d1552a46f
+          test "$(git diff --name-only 615f1161c654a43856f3def3a4ff5e0bd8db7ccc HEAD)" = backend/alembic/versions/0016_breakfast_reservation.py
+          cp "$RUNNER_TEMP/verify_old_runtime_at_0016.py" backend/verify_old_runtime_at_0016.py
+          cd backend
+          python -m pip install -r requirements-dev.lock
+          python verify_old_runtime_at_0016.py
