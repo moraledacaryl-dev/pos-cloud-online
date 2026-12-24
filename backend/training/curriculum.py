@@ -1,7 +1,7 @@
 """Employee copy and source-backed tasks; assessment answers stay on the server."""
 
-VERSION = "2026.12.24.2"
-SOURCE = "eb0cf78042132c064c1adbc2e75f190b15082c7b"
+VERSION = "2026.12.24.3"
+SOURCE = "92ead2e2d6ada49e36227dd97cdcf0bf272c49bc"
 ROLES = {"cashier": "Cashier", "kitchen": "Kitchen", "cafe": "Café / barista", "manager": "Shift supervisor"}
 MODULES = {
     "A": "Start your shift",
