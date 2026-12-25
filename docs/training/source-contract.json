@@ -99,7 +99,7 @@
   "reviewed_candidate_scope": "Owner-review-only breakfast night-before plans, verified guest-slot pickup, separate included drink preparation. Existing employee course and history unchanged; new media/activation pending.",
   "candidate_review": {
     "source_commit": "932a2936168bdb29e246db8ff4b2e2c3b41209ec",
-    "accounting_source_commit": "a155c273a38b38d40a89fdd591c49249fd499896",
+    "accounting_source_commit": "b389fa1e26d284eacbffc00a7ae58ecc341fec4a",
     "state": "owner_review_only",
     "activation_confirmed": false,
     "lesson_draft": "docs/training/BREAKFAST-OWNER-REVIEW.md"
