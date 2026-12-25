@@ -263,7 +263,17 @@ test('Free Practice records a pretend payment, resets it, and preserves the less
  expect((await orders())[0].status).toBe('paid');
  await free.getByRole('button',{name:'Reset practice',exact:true}).click();
  await page.getByRole('button',{name:'Reset sample data',exact:true}).click();
- await expect.poll(() => page.evaluate(() => sessionStorage.getItem('pos-training-attempt'))).not.toBe(oldId);
+ // The reset deliberately navigates. Wait through that context replacement,
+ // and require a real new attempt rather than treating a transient null as success.
+ await expect.poll(async () => {
+  try {
+   const current = await page.evaluate(() => sessionStorage.getItem('pos-training-attempt'));
+   return typeof current === 'string' && current.length > 0 && current !== oldId;
+  } catch (error) {
+   if (String(error.message).includes('Execution context was destroyed')) return false;
+   throw error;
+  }
+ }).toBe(true);
  await expect(free).toBeVisible();
  expect((await orders())[0].status).not.toBe('paid');
  await free.getByRole('link',{name:'Back to Lessons'}).click();

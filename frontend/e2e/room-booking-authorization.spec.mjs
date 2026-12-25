@@ -5,11 +5,13 @@ for (const role of ['cashier','manager','reception']) test(`Booking verification
   if(role!=='cashier') permissions.push('room_charges.verify_booking','room_charges.post_settlement');
   if(role==='manager') permissions.push('settings.manage');
   await page.route('**/api/**',async route=>{
-    const pathname=new URL(route.request().url()).pathname;
+    const url=new URL(route.request().url());
+    const pathname=url.pathname;
+    const stayDate=url.searchParams.get('stay_date');
     let json=[];
     if(pathname==='/api/auth/me') json={id:77,role:role==='reception'?'cashier':role,username:'synthetic-'+role,permissions};
-    else if(pathname==='/api/room-charges') json=[{id:1,posting_status:'pending_frontdesk_post',posting_uuid:'DEMO-42',room_number:'302',guest_label:'Demo Folio Guest',charge_amount:135,booking_date:'2026-12-24',order_no:'DEMO-1'}];
-    else if(pathname==='/api/room-charges/in-house-bookings') json=[{id:1,room_number:'302',guest_label:'Sample Guest',booking_status:'in_house',stay_date:'2026-12-24',is_active:true}];
+    else if(pathname==='/api/room-charges') { expect(stayDate).toMatch(/^\d{4}-\d{2}-\d{2}$/); json=[{id:1,posting_status:'pending_frontdesk_post',posting_uuid:'DEMO-42',room_number:'302',guest_label:'Demo Folio Guest',charge_amount:135,booking_date:stayDate,order_no:'DEMO-1'}]; }
+    else if(pathname==='/api/room-charges/in-house-bookings') { expect(stayDate).toMatch(/^\d{4}-\d{2}-\d{2}$/); json=[{id:1,room_number:'302',guest_label:'Sample Guest',booking_status:'in_house',stay_date:stayDate,is_active:true}]; }
     return route.fulfill({status:200,json});
   });
   await page.goto('/room-charges');
