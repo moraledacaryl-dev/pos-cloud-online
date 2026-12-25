@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from training.companions import REFERENCE, approved_companions
 from training.curriculum import BREAKFAST_PREVIEW_LESSONS, BY_ID, LESSONS, MODULES, ROLES, SOURCE, VERSION, for_role
 from training.media import MediaCatalogue
+from training.role_group import allowed_roles, role_group
 from training.safety import configure, install_network_guard
 from training.store import Store, hash_pin, valid_pin
 
@@ -44,7 +45,10 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
     from training.scenarios import engine_for, prepare, values, verify
 
     store = Store(root)
-    preview_enabled = os.environ.get("POS_TRAINING_BREAKFAST_PREVIEW") == "1" if breakfast_preview is None else bool(breakfast_preview)
+    startup_roles = allowed_roles(root, ROLES)
+    def current_roles():
+        return startup_roles & allowed_roles(root, ROLES)
+    preview_enabled = role_group(root) is None and (os.environ.get("POS_TRAINING_BREAKFAST_PREVIEW") == "1" if breakfast_preview is None else bool(breakfast_preview))
     preview_ids = {row["id"] for row in BREAKFAST_PREVIEW_LESSONS}
     # A separate sentinel can authorize only explicit owner TEST mode; it can
     # never compare equal to an approved MP4's 64-character SHA-256 revision.
@@ -59,6 +63,8 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         learner = store.identify(request.cookies.get(COOKIE, ""))
         if not learner:
             raise HTTPException(401, "Return to Training and sign in to your practice profile.")
+        if learner["role"] not in current_roles():
+            raise HTTPException(403, "Use a practice profile for this training package.")
         return learner
 
     def attempt_for(request, write=False, selected=None, lesson_only=False):
@@ -292,12 +298,15 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
 
     @app.get("/api/training/catalogue")
     def catalogue():
-        public = [{k: v for k, v in row.items() if k not in {"correct", "wrong", "steps", "task"}} for row in course_lessons]
+        roles = current_roles()
+        public = [{**{k: v for k, v in row.items() if k not in {"correct", "wrong", "steps", "task"}},
+                   "roles": [role for role in row["roles"] if role in roles]}
+                  for row in course_lessons if roles.intersection(row["roles"])]
         return dict(
             environment="isolated-training",
             instance=os.environ.get("POS_TRAINING_LAUNCH_NONCE", ""),
             version=VERSION,
-            roles=ROLES,
+            roles={role: label for role, label in ROLES.items() if role in roles},
             modules=MODULES,
             lessons=public,
             source=SOURCE,
@@ -437,7 +446,7 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
 
     @app.post("/api/training/enrol")
     def enrol(payload: Enrol, response: Response):
-        if payload.role not in ROLES or not payload.name.strip():
+        if payload.role not in current_roles() or not payload.name.strip():
             raise HTTPException(422, "Enter a practice name and choose your duty.")
         id = str(uuid.uuid4())
         try:
@@ -458,6 +467,8 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         learner = store.one("SELECT * FROM learners WHERE lower(name)=lower(?)", (payload.name.strip(),))
         if not learner or not valid_pin(payload.pin, learner["pin"]):
             raise HTTPException(401, "The practice name or passcode did not match. Check both, or ask your trainer for help.")
+        if learner["role"] not in current_roles():
+            raise HTTPException(403, "Use a practice profile for this training package.")
         set_identity(response, learner["id"])
         return store.learner(learner["id"])
 
@@ -696,7 +707,7 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
             raise HTTPException(403, "Breakfast practice is owner preview only.")
         learner = store.learner(payload.learner)
         lesson = course_by_id.get(payload.lesson)
-        if not learner or not lesson or lesson["id"] not in preview_ids or learner["role"] not in lesson["roles"]:
+        if not learner or learner["role"] not in current_roles() or not lesson or lesson["id"] not in preview_ids or learner["role"] not in lesson["roles"]:
             raise HTTPException(422, "Choose the assigned breakfast preview lesson.")
         entry = media.entries(learner["role"], only_lesson=lesson["id"]).get(lesson["id"])
         revision = preview_revision(learner, lesson, entry)
@@ -714,7 +725,7 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
     @app.get("/api/training/trainer")
     def trainer_report(request: Request):
         trainer(request)
-        return [report(store.learner(row["id"])) for row in store.all("SELECT id FROM learners ORDER BY name")]
+        return [report(store.learner(row["id"])) for row in store.all("SELECT id,role FROM learners ORDER BY name") if row["role"] in current_roles()]
 
     class Review(BaseModel):
         learner: str
@@ -726,7 +737,7 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
     def review(payload: Review, request: Request):
         trainer(request)
         learner = store.learner(payload.learner)
-        if not learner or payload.decision not in {"approved", "practise_again"}:
+        if not learner or learner["role"] not in current_roles() or payload.decision not in {"approved", "practise_again"}:
             raise HTTPException(422, "Choose a learner and a review result.")
         if payload.decision == "approved" and not report(learner)["course_complete"]:
             raise HTTPException(409, "Complete the assigned independent work before signing off the course.")
@@ -742,6 +753,9 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         attempt = store.one("SELECT * FROM attempts WHERE id=?", (id,))
         if not attempt:
             raise HTTPException(404, "This practice record was not found.")
+        learner = store.learner(attempt["learner_id"])
+        if not learner or learner["role"] not in current_roles():
+            raise HTTPException(403, "Use the matching role practice package.")
         from app.services.pos_service import list_cash_movements, list_orders, list_register_sessions
 
         engine = engine_for(root / ("attempt-" + attempt["id"] + ".sqlite"))
@@ -759,7 +773,8 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
     @app.post("/api/training/reset-passcode")
     def reset_passcode(payload: ResetPasscode, request: Request):
         trainer(request)
-        if not store.learner(payload.learner):
+        learner = store.learner(payload.learner)
+        if not learner or learner["role"] not in current_roles():
             raise HTTPException(404, "This practice profile was not found.")
         with store.connect() as db:
             db.execute("UPDATE learners SET pin=? WHERE id=?", (hash_pin(payload.passcode), payload.learner))

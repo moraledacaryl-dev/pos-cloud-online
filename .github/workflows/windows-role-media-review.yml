@@ -1,7 +1,7 @@
-name: Windows role-media owner review only
+name: Windows role gate owner review only
 on:
   push:
-    branches: ['review/windows-training-media-20261225']
+    branches: ['review/windows-staff-role-gate-20261225']
     paths: ['.github/workflows/windows-role-media-review.yml']
 
 permissions: {contents: read}
@@ -18,21 +18,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: '${{ github.event.pull_request.head.sha || github.sha }}', fetch-depth: 2, persist-credentials: false}
-      - name: Verify exact approved Windows review source
+      - name: Verify exact approved Windows role gate source
         shell: bash
         run: |
-          test "$GITHUB_REF" = 'refs/heads/review/windows-training-media-20261225'
+          test "$GITHUB_REF" = 'refs/heads/review/windows-staff-role-gate-20261225'
           test "$GITHUB_EVENT_NAME" = 'push'
-          git diff --name-only 686a7f84cc53237a7efe8fd4cfd6b68bff5e87c7 HEAD | sort > changed-actual.txt
-          printf '%s\n' 'backend/training/main.py' 'backend/training/companions.py' 'backend/training/tests/test_companions.py' 'frontend/app/training/page.js' 'frontend/components/training/VideoPrelesson.js' 'docs/training/TRAINER.md' 'scripts/training/install-approved-media.py' '.github/workflows/windows-role-media-review.yml' | sort > changed-expected.txt
+          git diff --name-only 3d83802e1f2f6fafb5c979527e5d0b5b1e1e9cca HEAD | sort > changed-actual.txt
+          printf '%s\n' 'backend/training/main.py' 'backend/training/role_group.py' 'backend/training/tests/test_role_group.py' 'frontend/app/training/page.js' 'scripts/training/install-approved-media.py' 'scripts/training/ci-role-group.py' '.github/workflows/windows-role-media-review.yml' | sort > changed-expected.txt
           diff -u changed-expected.txt changed-actual.txt
-          test "$(git rev-parse 'HEAD:backend/training/main.py')" = '38f9ba3ea1929eca9c41e79fc6cef2f6d0ff34e8'
-          test "$(git rev-parse 'HEAD:backend/training/companions.py')" = 'c07d8a4d7f21ff949441e2396d8f28e4a4d9af2b'
-          test "$(git rev-parse 'HEAD:backend/training/tests/test_companions.py')" = '46acd249fb0e3f849c49df202f47ee876501ab6e'
-          test "$(git rev-parse 'HEAD:frontend/app/training/page.js')" = 'b20bff1ff40f62a212558fea983444912bd3992d'
-          test "$(git rev-parse 'HEAD:frontend/components/training/VideoPrelesson.js')" = 'a981937327fb2bb59c42a76eb1dc431d7fc86272'
-          test "$(git rev-parse 'HEAD:docs/training/TRAINER.md')" = '10449c8eb6b8045fe27a17b4af9a0b48c08707c4'
-          test "$(git rev-parse 'HEAD:scripts/training/install-approved-media.py')" = 'ae26ea931aab6ccb7e50845f458ef11b53b06680'
+          test "$(git rev-parse 'HEAD:backend/training/main.py')" = 'faf3b08f8e6386b908d892859ca66459ddac1ff9'
+          test "$(git rev-parse 'HEAD:backend/training/role_group.py')" = '73f07d60db2889fd55ffd58d350b0d502f7f263f'
+          test "$(git rev-parse 'HEAD:backend/training/tests/test_role_group.py')" = 'fe5e86e56c24b84549f491eed198b6c72934a16e'
+          test "$(git rev-parse 'HEAD:frontend/app/training/page.js')" = '0dac72664ae8244c7503f399531f85193eea30c9'
+          test "$(git rev-parse 'HEAD:scripts/training/install-approved-media.py')" = 'ba4ee1f8e10c177a89baca4d329d66d0120f3eac'
+          test "$(git rev-parse 'HEAD:scripts/training/ci-role-group.py')" = '2740f92520bcd94abdaa53d64e1e4247124b4b16'
           rm changed-actual.txt changed-expected.txt
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with: {python-version: '3.12'}
@@ -68,7 +67,7 @@ jobs:
             frontend/training-preview-test-results
   native:
     name: Native training app (${{ matrix.os }})
-    if: github.event_name == 'push' && github.ref == 'refs/heads/review/windows-training-media-20261225'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/review/windows-staff-role-gate-20261225'
     needs: course
     strategy:
       fail-fast: false
@@ -115,6 +114,11 @@ jobs:
           import os,subprocess,sys
           executable=Path('dist/Hidden Oasis POS Training/Hidden Oasis POS Training.exe') if os.name=='nt' else Path('dist/Hidden Oasis POS Training.app/Contents/MacOS/Hidden Oasis POS Training')
           subprocess.run([sys.executable,'scripts/training/ci-run.py','--executable',str(executable)],check=True)
+      - name: Check actual Windows training role partition
+        shell: pwsh
+        run: |
+          python scripts/training/ci-role-group.py --executable "dist/Hidden Oasis POS Training/Hidden Oasis POS Training.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Native role gate failed' }
       - name: Build and verify offline role media installer (fictional integrity fixture)
         shell: pwsh
         run: |

@@ -179,7 +179,9 @@ def main():
         state.mkdir(parents=True, exist_ok=True)
     count = install(bundle, state, EXPECTED)
     print("Ready: " + str(count) + " verified training videos.")
-    subprocess.Popen([str(launcher)], cwd=launcher.parent)
+    env = dict(os.environ, HO_TRAINING_ROLE_GROUP=read_json(bundle / "role-package.json")["group"])
+    env.pop("POS_TRAINING_BREAKFAST_PREVIEW", None)
+    subprocess.Popen([str(launcher)], cwd=launcher.parent, env=env)
 
 
 if __name__ == "__main__":

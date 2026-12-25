@@ -37,6 +37,7 @@ export default function TrainingHome() {
   const [videoSelection, setVideoSelection] = useState(null);
   async function refresh() {
     const course = await trainingApi('/catalogue'); setCatalogue(course);
+    setForm(old => course.roles[old.role] ? old : {...old, role: Object.keys(course.roles)[0] || ''});
     try { setProfile(await trainingApi('/me')); } catch { setProfile(null); setVideos([]); setReady(true); return; }
     try { setVideos((await trainingApi('/videos')).videos); } catch { setVideos([]); }
     setReady(true);
@@ -65,7 +66,7 @@ export default function TrainingHome() {
       <label>Practice name<input required maxLength={60} value={form.name} autoComplete="username" onChange={e => setForm({ ...form, name: e.target.value })} /></label>
       {newPerson && <label>Your duty<select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>{Object.entries(catalogue.roles).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>}
       <label>Passcode<input type="password" required minLength={6} maxLength={64} autoComplete={newPerson ? 'new-password' : 'current-password'} value={form.pin} onChange={e => setForm({ ...form, pin: e.target.value })} /></label>
-      <button className="training-primary" disabled={busy}>{busy ? 'Opening…' : newPerson ? 'Start my course' : 'Continue'}</button></form><button className="training-text-button" onClick={() => { setNewPerson(!newPerson); setError(''); }}>{newPerson ? 'I already have a practice profile' : 'This is my first visit'}</button></div>
+      <button className="training-primary" disabled={busy || !Object.keys(catalogue.roles).length}>{busy ? 'Opening…' : newPerson ? 'Start my course' : 'Continue'}</button></form><button className="training-text-button" onClick={() => { setNewPerson(!newPerson); setError(''); }}>{newPerson ? 'I already have a practice profile' : 'This is my first visit'}</button></div>
       <aside><h3>Use the practice records.</h3><p>You will see fictional guests, orders and money. Keep real guest details and live passwords out of this application.</p><h3>You can stop and return.</h3><p>Saved work and earlier results stay here. Use the same practice name and passcode next time.</p></aside></section>}
     {catalogue?.breakfast_owner_preview && <p className="training-rule" role="status">Owner preview only. Breakfast practice needs a trainer to open it. Do not assign this preview to staff.</p>}
     {profile && <>
