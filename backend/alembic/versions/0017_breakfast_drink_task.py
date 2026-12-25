@@ -17,8 +17,8 @@ def upgrade():
         sa.Column('station',sa.String(30),nullable=False),
         sa.Column('status',sa.String(20),nullable=False),
         sa.Column('updated_by',sa.Integer(),sa.ForeignKey('users.id')),
-        sa.Column('created_at',sa.DateTime(timezone=True),server_default=sa.func.now()),
-        sa.Column('updated_at',sa.DateTime(timezone=True),server_default=sa.func.now()),
+        sa.Column('created_at',sa.DateTime(timezone=True),server_default=sa.func.now(),nullable=False),
+        sa.Column('updated_at',sa.DateTime(timezone=True),server_default=sa.func.now(),nullable=False),
         sa.UniqueConstraint('order_id','guest_slot',name='uq_breakfast_drink_slot'))
     op.create_index('ix_breakfast_drink_tasks_order_id','breakfast_drink_tasks',['order_id'])
 

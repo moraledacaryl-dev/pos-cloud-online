@@ -37,7 +37,7 @@ jobs:
       RATE_LIMIT_ENABLED: 'false'
       RATE_LIMIT_BACKEND: memory
       ACCOUNTING_API_TOKEN: synthetic-placeholder-only
-      EXPECTED_HEAD: 0016_breakfast_reservation
+      EXPECTED_HEAD: 0017_breakfast_drink_task
       TARGET_DATABASE_URL: postgresql://pos:pos@127.0.0.1:5432/pos_pass16_restore_ci
 
     steps:
