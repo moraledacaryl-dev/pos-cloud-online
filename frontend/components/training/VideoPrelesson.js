@@ -12,7 +12,7 @@ export function TrainingVideo({ video, onEnded }) {
     <p className="training-small">Sample app demonstration only. Player controls include full screen. No live guest, payment or inventory information should appear.</p>
   </div>;
 }
-export default function VideoPrelesson({ video, lesson, open, busy }) {
+export default function VideoPrelesson({ video, lesson, open, busy, practiceUnlocked = true, refreshPermission }) {
   const [state, setState] = useState(null);
   const [ended, setEnded] = useState(false);
   const [answers, setAnswers] = useState({});
@@ -38,7 +38,7 @@ export default function VideoPrelesson({ video, lesson, open, busy }) {
         <button className="training-primary" disabled={working || state.questions.some(row => !answers[row.id])}>Check my answers</button>
       </form></>}
     {note && <p role="status">{note}</p>}
-    {state?.passed ? <><h3>3. Independent practice</h3><p>Open a fresh sample task. The video closes and the coach does not reveal the answers. Your saved actions determine the result.</p><button className="training-primary" disabled={working || busy} onClick={() => open(lesson.kind === 'read' ? 'review' : 'independent')}>Start {lesson.kind === 'read' ? 'independent review' : 'practice'}</button></> : null}
+    {state?.passed ? <><h3>3. Independent practice</h3><p>Open a fresh sample task. The video closes and the coach does not reveal the answers. Your saved actions determine the result.</p><>{!practiceUnlocked&&<><p role="status">Questions passed. Ask your supervisor to open this practice.</p>{refreshPermission&&<button disabled={working||busy} onClick={refreshPermission}>Check permission</button>}</>}</><button className="training-primary" disabled={working || busy || !practiceUnlocked} onClick={() => open(lesson.kind === 'read' ? 'review' : 'independent')}>Start {lesson.kind === 'read' ? 'independent review' : 'practice'}</button></> : null}
     {state?.acknowledged ? <button className="training-text-button" type="button" onClick={() => setShowVideo(v => !v)}>{showVideo ? 'Close video' : 'Watch again'}</button> : null}
     <p className="training-small">Watching acknowledgment records your declaration only; it does not certify attention or competency. The trainer reviews practice evidence separately.</p>
   </section>;

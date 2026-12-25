@@ -13,7 +13,7 @@ class MediaCatalogue:
         self.directory = root / "approved-media"
         self.lessons = lessons
 
-    def entries(self, role):
+    def entries(self, role, only_lesson=None):
         path = self.directory / "manifest.json"
         if self.directory.is_symlink() or path.is_symlink() or not path.is_file():
             return {}
@@ -27,7 +27,7 @@ class MediaCatalogue:
             # invalid approval. This prevents an unpublished cafe-specific clip
             # from falling back to a kitchen/shared clip accidentally.
             for lesson_id, lesson in self.lessons.items():
-                if role not in lesson["roles"]:
+                if (only_lesson is not None and lesson_id != only_lesson) or role not in lesson["roles"]:
                     continue
                 variant = f"{role}:{lesson_id}"
                 entry = entries[variant] if variant in entries else entries.get(lesson_id)
@@ -50,3 +50,26 @@ class MediaCatalogue:
             return result
         except (OSError, ValueError, TypeError):
             return {}
+
+    def approval_declared_or_invalid(self, role, lesson_id):
+        """Distinguish intentionally pending media from an unusable approval.
+
+        The explicit owner test bypass must not turn a corrupted or missing
+        approved clip into a no-video lesson. A malformed manifest fails closed.
+        """
+        path = self.directory / "manifest.json"
+        if self.directory.is_symlink() or path.is_symlink():
+            return True
+        if not path.exists():
+            return False
+        try:
+            entries = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(entries, dict):
+                return True
+            variant = f"{role}:{lesson_id}"
+            entry = entries[variant] if variant in entries else entries.get(lesson_id)
+            if entry is None:
+                return False
+            return not isinstance(entry, dict) or entry.get("approved") is not False
+        except (OSError, ValueError, TypeError):
+            return True

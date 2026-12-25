@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from training.curriculum import BREAKFAST_PREVIEW_LESSONS, LESSONS, VERSION
 from training.main import create_app
 
+OWNER_TEST_REVISION = "owner-test-no-approved-media"
 HEADERS = {"X-Requested-With": "HiddenOasisPOSTraining", "Origin": "http://127.0.0.1:3430"}
 
 
@@ -34,7 +35,7 @@ def enroll(client, role):
 def start(app, client, lesson, mode="guided"):
     learner = app.state.store.identify(client.cookies["pos_training_person"])
     key = (app.state.store.root / "trainer-key").read_text().strip()
-    ok(client.post("/api/training/breakfast-preview/unlock", json={"learner": learner["id"], "lesson": lesson},
+    ok(client.post("/api/training/breakfast-preview/unlock", json={"learner": learner["id"], "lesson": lesson, "revision":OWNER_TEST_REVISION},
                    headers={"X-Training-Trainer": key}))
     attempt = ok(client.post("/api/training/start", json={"lesson": lesson, "mode": mode}))
     client.headers["X-POS-Training-Attempt"] = attempt["id"]
@@ -74,7 +75,7 @@ def test_cashier_owner_preview_partial_extra_retry_payment_and_assessment(tmp_pa
     app, client = client_for(tmp_path, monkeypatch, True)
     enroll(client, "cashier")
     assert client.post("/api/training/start", json={"lesson":"BF-CASHIER-01","mode":"guided"}).status_code == 409
-    assert client.post("/api/training/breakfast-preview/unlock", json={"learner":"none","lesson":"BF-CASHIER-01"}).status_code == 403
+    assert client.post("/api/training/breakfast-preview/unlock", json={"learner":"none","lesson":"BF-CASHIER-01","revision":OWNER_TEST_REVISION}).status_code == 403
     attempt, f = start(app, client, "BF-CASHIER-01")
     assert len(ok(client.get("/api/training/catalogue"))["lessons"]) == 47
     available = ok(client.get("/api/breakfast/choices"))
@@ -121,7 +122,7 @@ def test_approved_video_question_gate_then_trainer_unlock(tmp_path, monkeypatch)
     revision = publish(root, lesson="cashier:BF-CASHIER-01")
     learner = app.state.store.identify(client.cookies["pos_training_person"])
     trainer_headers = {"X-Training-Trainer": (root / "trainer-key").read_text().strip()}
-    payload = {"learner": learner["id"], "lesson": "BF-CASHIER-01"}
+    payload = {"learner": learner["id"], "lesson": "BF-CASHIER-01", "revision":revision}
     assert client.post("/api/training/breakfast-preview/unlock", json=payload, headers=trainer_headers).status_code == 409
     path = "/api/training/prelesson/BF-CASHIER-01"
     ack = ok(client.post(path + "/acknowledge", json={"revision": revision}))
@@ -169,3 +170,85 @@ def test_cashier_preview_same_room_charge_not_cash(tmp_path, monkeypatch):
     finally:
         engine.dispose()
     assert answer(client, attempt, "Use only that guest's slot and leave the other available.")["status"] == "passed"
+
+
+def test_exact_media_revision_unlock_rejects_prior_test_and_stale_replay(tmp_path, monkeypatch):
+    import json
+
+    from test_prelesson import publish
+    app, client = client_for(tmp_path, monkeypatch, True)
+    enroll(client, "cashier")
+    root = app.state.store.root
+    learner = app.state.store.identify(client.cookies["pos_training_person"])
+    headers = {"X-Training-Trainer": (root / "trainer-key").read_text().strip()}
+    lesson = "BF-CASHIER-01"
+    unlock = "/api/training/breakfast-preview/unlock"
+    path = "/api/training/prelesson/" + lesson
+    def payload(rev):return {"learner":learner["id"],"lesson":lesson,"revision":rev}
+    def state():return next(r for r in ok(client.get("/api/training/me"))["breakfast_preview"] if r["lesson"]==lesson)
+    def quiz(revision):
+        ack=ok(client.post(path+"/acknowledge",json={"revision":revision}))
+        texts=["Use only that guest's slot and leave the other available.","Review and use the current confirmed amount."]
+        answers={q["id"]:next(c["id"] for c in q["choices"] if c["text"]==t) for q,t in zip(ack["questions"],texts)}
+        assert ok(client.post(path+"/check",json={"revision":revision,"answers":answers}))["passed"]
+    # Explicit owner TEST mode can open fictional practice with no approved media.
+    old,_=start(app,client,lesson)
+    assert state()["revision"]==OWNER_TEST_REVISION and state()["unlocked"]
+    rev1=publish(root,lesson="cashier:"+lesson,content=b"synthetic-reviewed-revision-1")
+    assert state()["revision"]==rev1 and not state()["unlocked"]
+    assert client.get("/api/breakfast/choices").status_code==409
+    assert client.post("/api/training/resume",json={"id":old["id"]}).status_code==409
+    assert client.post(unlock,json=payload(OWNER_TEST_REVISION),headers=headers).status_code==409
+    assert client.post(unlock,json=payload(rev1),headers=headers).status_code==409
+    quiz(rev1)
+    assert client.post("/api/training/start",json={"lesson":lesson,"mode":"independent"}).status_code==409
+    assert client.post(unlock,json=payload(rev1)).status_code==403
+    ok(client.post(unlock,json=payload(rev1),headers=headers))
+    first=ok(client.post("/api/training/start",json={"lesson":lesson,"mode":"independent"}));client.headers["X-POS-Training-Attempt"]=first["id"]
+    assert first["prelesson"] and state()["unlocked"]
+    rev2=publish(root,lesson="cashier:"+lesson,content=b"synthetic-reviewed-revision-2")
+    assert state()["revision"]==rev2 and not state()["unlocked"]
+    assert client.get("/api/training/video/"+lesson,params={"rev":rev1}).status_code==409
+    assert client.post(path+"/acknowledge",json={"revision":rev1}).status_code==409
+    assert client.post(unlock,json=payload(rev1),headers=headers).status_code==409
+    quiz(rev2)
+    assert client.post("/api/training/start",json={"lesson":lesson,"mode":"independent"}).status_code==409
+    ok(client.post(unlock,json=payload(rev2),headers=headers))
+    # Even with fresh permission the old active attempt cannot be resumed/replayed.
+    assert client.post("/api/training/resume",json={"id":first["id"]}).status_code==409
+    assert client.get("/api/breakfast/choices").status_code==409
+    second=ok(client.post("/api/training/start",json={"lesson":lesson,"mode":"independent"}));client.headers["X-POS-Training-Attempt"]=second["id"]
+    assert second["id"]!=first["id"] and second["prelesson"]
+    # Current declared approval with changed bytes must fail closed, never fall
+    # through to the no-media TEST bypass, even with the trainer key.
+    (root/"approved-media"/"demo.mp4").write_bytes(b"corrupt-unapproved-replacement")
+    assert state()["media_unavailable"] and not state()["unlocked"]
+    assert client.post(unlock,json=payload(OWNER_TEST_REVISION),headers=headers).status_code==409
+    assert client.get("/api/breakfast/choices").status_code==409
+    manifest=root/"approved-media"/"manifest.json";pending=json.loads(manifest.read_text());pending["cashier:"+lesson]["approved"]=False;manifest.write_text(json.dumps(pending))
+    assert state()["revision"]==OWNER_TEST_REVISION and not state()["unlocked"]
+    ok(client.post(unlock,json=payload(OWNER_TEST_REVISION),headers=headers))
+    assert client.post("/api/training/resume",json={"id":second["id"]}).status_code==409
+    test=ok(client.post("/api/training/start",json={"lesson":lesson,"mode":"guided"}))
+    assert not test["prelesson"]
+    history=app.state.store.history(learner["id"])
+    assert {old["id"],first["id"],second["id"],test["id"]} <= {h["id"] for h in history}
+
+
+def test_pre_revision_unlock_migration_preserves_old_history_but_grants_nothing(tmp_path, monkeypatch):
+    from training.store import Store
+    app, client=client_for(tmp_path,monkeypatch,True)
+    enroll(client,"cashier")
+    old,_=start(app,client,"BF-CASHIER-01")
+    root=app.state.store.root
+    learner=app.state.store.identify(client.cookies["pos_training_person"])
+    # Recreate the old local progress schema exactly in this disposable DB.
+    with app.state.store.connect() as db:
+        db.execute("ALTER TABLE breakfast_preview_unlocks DROP COLUMN media_revision")
+    previous=app.state.store.one("SELECT * FROM breakfast_preview_unlocks WHERE learner_id=?",(learner["id"],))
+    migrated=Store(root)
+    row=migrated.one("SELECT * FROM breakfast_preview_unlocks WHERE learner_id=?",(learner["id"],))
+    assert {k:v for k,v in row.items() if k!='media_revision'}==previous and row['media_revision'] is None
+    assert client.post("/api/training/start",json={"lesson":"BF-CASHIER-01","mode":"guided"}).status_code==409
+    assert client.post("/api/training/resume",json={"id":old["id"]}).status_code==409
+    assert old["id"] in {h["id"] for h in migrated.history(learner["id"])}
