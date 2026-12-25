@@ -1,4 +1,5 @@
 export const ROLE_PERMISSION_FALLBACKS = {
+  staff: [],
   owner: ['*'],
   admin: ['*'],
   manager: [

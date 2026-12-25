@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app.models.entities import BreakfastDrinkTask, CatalogItem, PosOrder, PosOrderLine
 from app.services.order_pricing_domain import is_breakfast_catalog_item
+from app.services.permission_service import has_kitchen_breakfast_cafe_access
 from app.services.pos_service import today_iso
 
 DRINKS={'brewed_coffee':'Brewed coffee','sikwate':'Sikwate'}
@@ -23,12 +24,13 @@ def catalog(db):
     rows=db.query(CatalogItem).filter(CatalogItem.is_active==True,CatalogItem.is_available==True).order_by(CatalogItem.display_name).all()
     return {'meals':[{'catalog_item_id':r.id,'name':r.display_name} for r in rows if r.availability_override is not False and is_breakfast_catalog_item(r) and not Decimal(str(r.tax_rate or 0)) and not Decimal(str(r.service_charge_rate or 0))], 'drinks':DRINKS}
 
-def roles(user):
+def roles(db, user):
     # Primary operational roles have owner-controlled workspace permissions.
     role=str(user.role or '').lower()
     supervisor=role in {'owner','admin','manager'}
     beverage=role=='barista' or (role=='cafe' and station()=='cafe') or (role=='bar' and station()=='bar')
-    return supervisor or role=='kitchen', supervisor or beverage
+    dual_cafe = role == 'kitchen' and station() == 'cafe' and has_kitchen_breakfast_cafe_access(db, user)
+    return supervisor or role=='kitchen', supervisor or beverage or dual_cafe
 
 def queue(db,row,authorization,user_id):
     choices=authorization['choices']
@@ -54,20 +56,20 @@ def plan(db,day,user,gateway):
     target=station()
     today=date.fromisoformat(today_iso())
     if day not in (today,today+timedelta(days=1)):raise ValueError('Choose today or tomorrow.')
-    food,drink=roles(user)
+    food,drink=roles(db, user)
     if not(food or drink):raise PermissionError
     rows=gateway('plans/'+day.isoformat())
     return {'service_date':day.isoformat(),'drink_station':target,'food':food,'drink':drink,'plans':[{'id':r['id'],'guest_slot':r['guest_slot'],**({'meal_name':r['meal_name'],'note':r['note']} if food else {}),**({'drink_choice':r['drink_choice'],'drink_name':DRINKS[r['drink_choice']]} if drink else {})} for r in rows]}
 
 def tasks(db,user):
     target=station()
-    if not roles(user)[1]:return []
+    if not roles(db, user)[1]:return []
     rows=db.query(BreakfastDrinkTask,PosOrder).join(PosOrder,BreakfastDrinkTask.order_id==PosOrder.id).filter(BreakfastDrinkTask.station==target,PosOrder.business_date==today_iso(),PosOrder.status.notin_(['voided','cancelled','refunded']),BreakfastDrinkTask.status!='cancelled').all()
     return [{'id':t.id,'order_no':o.order_no,'guest_slot':t.guest_slot,'drink_name':DRINKS[t.drink_choice],'status':t.status,'station':t.station} for t,o in rows]
 
 def transition(db,task_id,next_status,user):
     target=station()
-    if not roles(user)[1]:raise PermissionError
+    if not roles(db, user)[1]:raise PermissionError
     # Lock the order before the task; same order as void.
     ref=db.get(BreakfastDrinkTask,task_id)
     if not ref:raise ValueError('Drink task not found.')

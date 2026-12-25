@@ -1,13 +1,20 @@
 import hashlib
+import re
+import secrets
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_permissions
 from app.core.rate_limit import enforce_rate_limit
 from app.core.settings import settings
 from app.db.database import get_db
-from app.models.entities import Role, User
+from app.models.entities import Role, User, UserRole
+from app.models.staff_identity import PosUserStaffLink, StaffIdentity
 from app.schemas.common import LoginPayload, PasswordChange, RefreshTokenPayload, UserCreate, UserUpdate
 from app.services.audit_service import write_audit_log
 from app.services.auth_service import (
@@ -24,11 +31,13 @@ from app.services.auth_service import (
 from app.services.browser_auth import browser_refresh_token, clear_browser_auth_cookies, set_browser_auth_cookies
 from app.services.permission_service import (
     assign_user_roles,
+    ensure_permissions_seed,
     get_user_effective_permissions,
     get_user_permission_keys,
     get_user_roles,
     list_permissions,
     list_roles,
+    operational_role_access,
 )
 from app.services.security_admin_policy import (
     is_privileged_role_name,
@@ -36,6 +45,7 @@ from app.services.security_admin_policy import (
     safe_user_security_audit_details,
     validate_user_admin_change,
 )
+from app.services.staff_identity_service import set_user_staff_link
 
 router = APIRouter()
 
@@ -257,6 +267,80 @@ def list_users(db: Session = Depends(get_db), user: User = Depends(require_permi
             'roles': roles.get('roles', []),
         })
     return out
+
+
+class LinkedStaffEnroll(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    staff_identity_id: int = Field(gt=0)
+    role: Literal['staff', 'kitchen', 'barista']
+    breakfast_drinks: bool = False
+    credential_delivery: Literal['owner_reset', 'show_once'] = 'owner_reset'
+
+
+@router.post('/users/enroll-staff')
+def enroll_staff_user(payload: LinkedStaffEnroll, response: Response, db: Session = Depends(get_db),
+                      user: User = Depends(require_permissions('users.manage'))):
+    """Atomically enroll one current Staff identity; never grant sales/admin rights."""
+    if str(user.role or '').strip().lower() != 'owner':
+        raise HTTPException(status_code=403, detail='Only the owner can enroll linked staff.')
+    if payload.breakfast_drinks and payload.role != 'kitchen':
+        raise HTTPException(status_code=422, detail='Breakfast drink access is only an extra kitchen duty.')
+    response.headers['Cache-Control'] = 'no-store, private'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Expires'] = '0'
+    response.headers['Vary'] = 'Cookie, Authorization'
+    try:
+        identity = db.query(StaffIdentity).filter_by(id=payload.staff_identity_id).with_for_update().first()
+        if not identity or not identity.is_active:
+            raise ValueError('Staff identity unavailable')
+        username = identity.employee_code.strip().lower()
+        if not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,63}', username):
+            raise ValueError('Invalid staff code')
+        if not identity.display_name or not identity.display_name.strip():
+            raise ValueError('Invalid staff name')
+        if db.query(PosUserStaffLink).filter_by(staff_identity_id=identity.id).first():
+            raise ValueError('Identity already linked')
+        if db.query(User).filter(
+            (func.lower(User.username) == username)
+            | (func.lower(func.trim(User.full_name)) == identity.display_name.strip().lower())
+        ).first():
+            raise ValueError('Existing user collision')
+        ensure_permissions_seed(db, commit=False)
+        if payload.role in {'kitchen', 'barista'}:
+            access = operational_role_access(db, payload.role)
+            if not access['tickets'] or access['terminal']:
+                raise ValueError('Role must have tickets enabled and checkout disabled')
+        if payload.breakfast_drinks and not operational_role_access(db, 'barista')['tickets']:
+            raise ValueError('Barista tickets must be enabled')
+        role_codes = [payload.role] + (['barista'] if payload.breakfast_drinks else [])
+        role_rows = db.query(Role).filter(Role.code.in_(role_codes), Role.is_active.is_(True)).all()
+        if {r.code for r in role_rows} != set(role_codes):
+            raise ValueError('Role unavailable')
+        ids = sorted(r.id for r in role_rows)
+        temporary = 'Aa7!' + secrets.token_urlsafe(24)
+        obj = User(username=username, full_name=identity.display_name, hashed_password=hash_password(temporary),
+                   role=payload.role, is_active=True, session_version=1, must_change_password=True)
+        db.add(obj)
+        db.flush()
+        db.add_all(UserRole(user_id=obj.id, role_id=rid) for rid in ids)
+        linked = set_user_staff_link(db, obj.id, identity.id, commit=False)
+        if linked['staff_identity_id'] != identity.id:
+            raise ValueError('Staff identity not linked')
+        _security_audit(db, action='security.user_created', actor=user, target=obj,
+                        details=safe_user_security_audit_details(
+                            changed_fields={'username', 'full_name', 'role', 'role_ids', 'password', 'is_active'},
+                            role_ids=ids, is_active=True), commit=False)
+        result = {'id': obj.id, 'username': obj.username, 'role': obj.role,
+                  'staff_identity_id': identity.id, 'linked': True, 'must_change_password': True,
+                  'credential_delivery': payload.credential_delivery,
+                  'requires_owner_reset': payload.credential_delivery == 'owner_reset'}
+        if payload.credential_delivery == 'show_once':
+            result['temporary_password'] = temporary
+        db.commit()
+        return result
+    except (IntegrityError, LookupError, ValueError):
+        db.rollback()
+        raise HTTPException(status_code=409, detail='Linked account not created. Check identity, existing users, and role access.') from None
 
 
 @router.post('/users')
