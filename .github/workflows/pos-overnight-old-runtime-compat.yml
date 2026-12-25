@@ -1,0 +1,62 @@
+name: Old POS overnight breakfast additive migration compatibility
+on:
+  push:
+    branches: [review/pos-old-runtime-night-before-pg-cert-20261225]
+permissions:
+  contents: read
+jobs:
+  synthetic-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pos
+          POSTGRES_PASSWORD: pos
+          POSTGRES_DB: pos_breakfast_compat_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U pos -d pos_breakfast_compat_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+psycopg://pos:pos@127.0.0.1:5432/pos_breakfast_compat_ci
+      SECRET_KEY: SyntheticFixtureRecoverySigningValue84V6X2
+      ALLOW_DEFAULT_ADMIN_BOOTSTRAP: 'false'
+      ALLOW_DEMO_SEED: 'false'
+      STARTUP_REQUIRE_MIGRATIONS: 'true'
+      RATE_LIMIT_ENABLED: 'false'
+      PYTHONPATH: .
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Install actual old-runtime production dependencies
+        run: python -m pip install -r requirements.lock
+      - name: Verify exact isolated fixture and migrate original schema
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$ENVIRONMENT" = test
+          test "$DATABASE_URL" = 'postgresql+psycopg://pos:pos@127.0.0.1:5432/pos_breakfast_compat_ci'
+          test "$(git rev-parse HEAD^1)" = 'fecc355b1790c5d35ee90b0a74291fd514ce603c'
+          test "$(git hash-object 'alembic/versions/0017_breakfast_drink_task.py')" = 'b619a86018ba8199e275f4bb83eec90d58add3e5'
+          python -m alembic upgrade '0016_breakfast_reservation'
+      - name: Populate old business fixture, apply exact additive migration, replay original
+        run: python overnight_compat_cert.py
+      - name: Verify actual old backend readiness on revised schema
+        run: |
+          set -euo pipefail
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8189 > /tmp/overnight-compat-backend.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8189/healthz && exit 0; sleep 1; done
+          tail -50 /tmp/overnight-compat-backend.log
+          exit 1
