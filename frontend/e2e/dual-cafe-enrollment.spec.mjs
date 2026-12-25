@@ -1,0 +1,91 @@
+import { test, expect } from '@playwright/test';
+
+test('owner can enable breakfast drinks only for a kitchen employee', async ({ page }) => {
+  const roles = [
+    { id: 1, code: 'owner', name: 'Owner' },
+    { id: 2, code: 'manager', name: 'Manager' },
+    { id: 3, code: 'cashier', name: 'Cashier' },
+    { id: 4, code: 'kitchen', name: 'Kitchen' },
+    { id: 5, code: 'cafe', name: 'Café' },
+    { id: 6, code: 'barista', name: 'Barista' },
+  ];
+  const writes = [];
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (route.request().method() !== 'GET') {
+      writes.push(pathname);
+      return route.fulfill({ status: 403, json: {} });
+    }
+    return route.fulfill({ json: {
+      '/api/auth/me': { id: 1, username: 'synthetic-owner', role: 'owner', permissions: ['*'] },
+      '/api/auth/roles': roles,
+      '/api/auth/users': [],
+      '/api/integrations/staff/identities': [],
+      '/api/integrations/staff/user-links': [],
+      '/api/sync/status': { database: { ok: true }, accounting_api: { ok: true } },
+    }[pathname] ?? [] });
+  });
+  await page.goto('/users');
+  await page.getByText('Add a POS user', { exact: true }).click();
+  await page.getByLabel('Primary Role').selectOption('kitchen');
+  const cafe = page.getByRole('button', { name: 'Café · Breakfast drinks only', exact: true });
+  const barista = page.getByRole('button', { name: 'Barista · Breakfast drinks only', exact: true });
+  await expect(cafe).toBeEnabled();
+  await expect(barista).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Kitchen', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Manager', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Cashier', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Owner', exact: true })).toBeDisabled();
+  await cafe.click();
+  await expect(cafe).toHaveAttribute('aria-pressed', 'true');
+  await cafe.click();
+  await expect(cafe).toHaveAttribute('aria-pressed', 'false');
+  expect(writes).toEqual([]);
+});
+
+test('owner enrolls a linked staff identity without receiving a password', async ({ page }) => {
+  let enrolled = false;
+  const writes = [];
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/auth/users/enroll-staff' && route.request().method() === 'POST') {
+      writes.push(route.request().postDataJSON());
+      enrolled = true;
+      return route.fulfill({ json: { id: 28, username: 'synth-28', role: 'staff', staff_identity_id: 18, linked: true, must_change_password: true, credential_delivery: 'owner_reset', requires_owner_reset: true } });
+    }
+    if (route.request().method() !== 'GET') return route.fulfill({ status: 403, json: {} });
+    const identity = { id: 18, employee_code: 'SYNTH-28', display_name: 'Fictional Staff', active: true, linked_user_id: enrolled ? 28 : null };
+    return route.fulfill({ json: {
+      '/api/auth/me': { id: 1, username: 'synthetic-owner', role: 'owner', permissions: ['*'] },
+      '/api/auth/roles': [{ id: 5, code: 'staff', name: 'Staff (login only)' }],
+      '/api/auth/users': enrolled ? [{id:28, username:'synth-28',full_name:'Fictional Staff',role:'staff',is_active:true,must_change_password:true}] : [],
+      '/api/integrations/staff/identities': [identity],
+      '/api/integrations/staff/user-links': enrolled ? [{user_id:28,staff_identity_id:18,staff_identity:identity}] : [],
+      '/api/sync/status': { database: { ok: true }, accounting_api: { ok: true } },
+    }[pathname] ?? [] });
+  });
+  await page.goto('/users');
+  await page.getByLabel('Staff', { exact: true }).selectOption('18');
+  await page.getByLabel('Work role').selectOption('staff');
+  await page.getByRole('button', { name: 'Create linked login', exact: true }).click();
+  await expect(page.getByText('Linked login created. Set a temporary password in Edit when staff start.')).toBeVisible();
+  await expect(page.getByLabel('Staff', { exact: true }).locator('option[value="18"]')).toHaveCount(0);
+  await expect(page.getByLabel('Generated temporary password')).toHaveCount(0);
+  expect(writes).toEqual([{staff_identity_id:18,role:'staff',breakfast_drinks:false,credential_delivery:'owner_reset'}]);
+});
+
+test('login-only staff sees account page and no POS checkout', async ({ page }) => {
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    return route.fulfill({ json: {
+      '/api/auth/me': {id: 28, username: 'synthetic-worker', role: 'staff', permissions: []},
+      '/api/sync/status': {database:{ok:true},accounting_api:{ok:true}},
+    }[pathname] ?? [] });
+  });
+  await page.goto('/login');
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByText('Your login is ready.')).toBeVisible();
+  await expect(page.getByRole('link',{name:'POS',exact:true})).toHaveCount(0);
+  await page.goto('/pos');
+  await expect(page.getByRole('heading',{name:'Access Restricted'})).toBeVisible();
+});

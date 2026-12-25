@@ -128,7 +128,7 @@ def list_user_staff_links(db: Session) -> list[dict]:
     return result
 
 
-def set_user_staff_link(db: Session, user_id: int, staff_identity_id: int | None) -> dict:
+def set_user_staff_link(db: Session, user_id: int, staff_identity_id: int | None, *, commit: bool = True) -> dict:
     user = db.get(User, user_id)
     if not user:
         raise LookupError('POS user not found.')
@@ -137,7 +137,7 @@ def set_user_staff_link(db: Session, user_id: int, staff_identity_id: int | None
     if staff_identity_id is None:
         if existing:
             db.delete(existing)
-            db.commit()
+            db.commit() if commit else db.flush()
         return {'user_id': user_id, 'staff_identity_id': None, 'staff_identity': None}
 
     identity = db.get(StaffIdentity, staff_identity_id)
@@ -150,6 +150,6 @@ def set_user_staff_link(db: Session, user_id: int, staff_identity_id: int | None
     row = existing or PosUserStaffLink(user_id=user_id, staff_identity_id=staff_identity_id)
     row.staff_identity_id = staff_identity_id
     db.add(row)
-    db.commit()
+    db.commit() if commit else db.flush()
     db.refresh(row)
     return {'user_id': user_id, 'staff_identity_id': identity.id, 'staff_identity': serialize_identity(identity)}

@@ -3,6 +3,7 @@
 import { canAccess } from './permissions';
 
 export const ROUTE_ITEMS = [
+  { href: '/account', label: 'Account', title: 'My account', subtitle: 'Sign-in only', permissionsAny: [], group: 'Main', hidden: true },
   { href: '/dashboard', label: 'Dashboard', title: 'Dashboard', subtitle: 'Live sales, sessions, drawer, and sync snapshot', permissionsAny: ['dashboard.view'], group: 'Main' },
   { href: '/pos', label: 'POS', title: 'POS Terminal', subtitle: 'Order taking, split payments, and cashier flow', permissionsAny: ['pos.use'], group: 'Main' },
   { href: '/breakfast', label: 'Breakfast', title: 'Room Breakfast', subtitle: 'Confirmed guest meals and additional breakfast charges', permissionsAny: ['orders.manage'], group: 'Main' },
@@ -72,6 +73,7 @@ export function routeCanAccess(user, pathname) {
 
 export function defaultRouteForUser(user) {
   if (user?.must_change_password) return '/change-password';
+  if (String(user?.role || '').trim().toLowerCase() === 'staff') return '/account';
   if (canAccess(user, 'pos.use')) return '/pos';
   if (canAccess(user, 'kitchen.view')) return '/kitchen';
   if (canAccess(user, 'dashboard.view')) return '/dashboard';

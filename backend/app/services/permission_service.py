@@ -37,6 +37,7 @@ DEFAULT_PERMISSION_DEFS = [
 ]
 
 DEFAULT_ROLES = [
+    ('staff', 'Staff (login only)', 'Sign-in only; no POS operations.'),
     ('owner', 'Owner', 'Full access to all POS functions.'),
     ('manager', 'Manager', 'Register, session, cash, and reporting access.'),
     ('cashier', 'Cashier', 'Can use POS, create orders, and collect payments.'),
@@ -46,6 +47,7 @@ DEFAULT_ROLES = [
 ]
 
 ROLE_PERMISSION_PRESETS = {
+    'staff': set(),
     'owner': {key for key, _label, _group in DEFAULT_PERMISSION_DEFS},
     'manager': {
         'dashboard.view', 'pos.use', 'orders.manage', 'orders.void', 'catalog.view', 'catalog.manage',
@@ -96,6 +98,29 @@ def operational_role_access(db: Session, code: str):
 def operational_role_permission_keys(db: Session, code: str) -> set[str]:
     return {permission for feature, enabled in operational_role_access(db, code).items()
             if enabled for permission in OPERATIONAL_ROLE_FEATURES[feature]}
+
+
+def has_kitchen_breakfast_cafe_access(db: Session, user: User) -> bool:
+    """Explicit secondary Café/Barista links grant only the breakfast drink lane."""
+    if str(user.role or '').strip().lower() != 'kitchen' or not getattr(user, 'is_active', False):
+        return False
+    if not operational_role_access(db, 'kitchen')['tickets']:
+        return False
+    denied = (
+        db.query(UserPermissionOverride)
+        .join(Permission, UserPermissionOverride.permission_id == Permission.id)
+        .filter(UserPermissionOverride.user_id == user.id,
+                UserPermissionOverride.is_allowed.is_(False),
+                Permission.key == 'kitchen.view').first()
+    )
+    if denied:
+        return False
+    role_codes = (
+        db.query(Role.code).join(UserRole, UserRole.role_id == Role.id)
+        .filter(UserRole.user_id == user.id, Role.is_active.is_(True),
+                Role.code.in_(('cafe', 'barista'))).all()
+    )
+    return any(operational_role_access(db, code)['tickets'] for (code,) in role_codes)
 
 
 def _norm(value: str | None) -> str | None:
@@ -337,6 +362,9 @@ def get_user_permission_keys(db: Session, user: User, *, commit: bool = True) ->
         return {'*'}
 
     primary_role = str(user.role or '').strip().lower()
+    # Login-only employees never inherit POS privileges from secondary links.
+    if primary_role == 'staff':
+        return set()
     if primary_role in OPERATIONAL_ROLE_DEFAULTS:
         # These primary roles use the owner's explicit workspace settings, not
         # older cumulative sales-role grants. Explicit user denies still apply.

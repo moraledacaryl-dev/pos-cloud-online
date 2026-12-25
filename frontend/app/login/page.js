@@ -28,6 +28,10 @@ export default function LoginPage() {
         window.location.replace('/change-password');
         return;
       }
+      if (String(result?.user?.role || '').trim().toLowerCase() === 'staff') {
+        window.location.replace('/account');
+        return;
+      }
       const searchParams = new URLSearchParams(window.location.search);
       const next = searchParams.get('next') || '/dashboard';
       window.location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
