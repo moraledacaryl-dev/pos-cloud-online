@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from training.companions import REFERENCE, approved_companions
 from training.curriculum import BREAKFAST_PREVIEW_LESSONS, BY_ID, LESSONS, MODULES, ROLES, SOURCE, VERSION, for_role
 from training.media import MediaCatalogue
 from training.safety import configure, install_network_guard
@@ -374,7 +375,24 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
              "published": row["id"] in available,
              "revision": available[row["id"]]["revision"] if row["id"] in available else None}
             for row in course_lessons if learner["role"] in row["roles"]
+        ] + [
+            {"lesson": key, "title": row["title"], "module": "Extra", "published": True,
+             "revision": row["sha256"], "reference": True, "note": row["note"]}
+            for key, row in approved_companions(root, learner["role"]).items()
         ]}
+
+    @app.get("/api/training/companion/{clip_id}")
+    def companion(clip_id: str, request: Request, rev: str | None = None):
+        learner = identity(request)
+        spec = REFERENCE.get(clip_id)
+        if not spec or learner["role"] not in spec["roles"]:
+            raise HTTPException(403, "This reference is not for your role.")
+        entry = approved_companions(root, learner["role"]).get(clip_id)
+        if not entry:
+            raise HTTPException(404, "Reference video not available.")
+        if rev is not None and rev != entry["sha256"]:
+            raise HTTPException(409, "The video changed. Reopen the library.")
+        return FileResponse(entry["path"], media_type="video/mp4")
 
     @app.get("/api/training/video/{lesson_id}")
     def video(lesson_id: str, request: Request, rev: str | None = None):

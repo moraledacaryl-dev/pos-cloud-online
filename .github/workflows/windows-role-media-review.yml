@@ -1,0 +1,141 @@
+name: Windows role-media owner review only
+on:
+  push:
+    branches: ['review/windows-training-media-20261225']
+    paths: ['.github/workflows/windows-role-media-review.yml']
+
+permissions: {contents: read}
+env:
+  PGHOST: ''
+  PGDATABASE: ''
+  PGUSER: ''
+  PGPASSWORD: ''
+jobs:
+  course:
+    name: Course, assessment and employee browser checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {ref: '${{ github.event.pull_request.head.sha || github.sha }}', fetch-depth: 2, persist-credentials: false}
+      - name: Verify exact approved Windows review source
+        shell: bash
+        run: |
+          test "$GITHUB_REF" = 'refs/heads/review/windows-training-media-20261225'
+          test "$GITHUB_EVENT_NAME" = 'push'
+          git diff --name-only 686a7f84cc53237a7efe8fd4cfd6b68bff5e87c7 HEAD | sort > changed-actual.txt
+          printf '%s\n' 'backend/training/main.py' 'backend/training/companions.py' 'backend/training/tests/test_companions.py' 'frontend/app/training/page.js' 'frontend/components/training/VideoPrelesson.js' 'docs/training/TRAINER.md' 'scripts/training/install-approved-media.py' '.github/workflows/windows-role-media-review.yml' | sort > changed-expected.txt
+          diff -u changed-expected.txt changed-actual.txt
+          test "$(git rev-parse 'HEAD:backend/training/main.py')" = '38f9ba3ea1929eca9c41e79fc6cef2f6d0ff34e8'
+          test "$(git rev-parse 'HEAD:backend/training/companions.py')" = 'c07d8a4d7f21ff949441e2396d8f28e4a4d9af2b'
+          test "$(git rev-parse 'HEAD:backend/training/tests/test_companions.py')" = '46acd249fb0e3f849c49df202f47ee876501ab6e'
+          test "$(git rev-parse 'HEAD:frontend/app/training/page.js')" = 'b20bff1ff40f62a212558fea983444912bd3992d'
+          test "$(git rev-parse 'HEAD:frontend/components/training/VideoPrelesson.js')" = 'a981937327fb2bb59c42a76eb1dc431d7fc86272'
+          test "$(git rev-parse 'HEAD:docs/training/TRAINER.md')" = '10449c8eb6b8045fe27a17b4af9a0b48c08707c4'
+          test "$(git rev-parse 'HEAD:scripts/training/install-approved-media.py')" = 'ae26ea931aab6ccb7e50845f458ef11b53b06680'
+          rm changed-actual.txt changed-expected.txt
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: {node-version: '24'}
+      - run: pip install -r backend/requirements-dev.lock
+      - run: pip install tzdata==2026.6
+      - run: python scripts/training/source-contract.py
+      - run: ruff check backend/training scripts/training scripts/start-pos-training.py
+      - run: python -m pytest backend/training/tests -q
+        env: {PYTHONPATH: backend}
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint && npm run test:ui
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+        env: {NEXT_PUBLIC_POS_TRAINING: '1', NEXT_TELEMETRY_DISABLED: '1'}
+      - run: python scripts/training/prepare-web.py
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: python scripts/training/ci-run.py
+      - run: python scripts/training/ci-breakfast-preview.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: pos-training-course-verification
+          path: |
+            dist/TRAINING-VERIFICATION.json
+            frontend/training-report
+            frontend/training-test-results
+            frontend/training-preview-report
+            frontend/training-preview-test-results
+  native:
+    name: Native training app (${{ matrix.os }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/review/windows-training-media-20261225'
+    needs: course
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-latest]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - name: Keep source files identical across platforms
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {ref: '${{ github.sha }}', persist-credentials: false}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: {node-version: '24'}
+      - run: pip install tzdata==2026.6 pyinstaller==6.16.0
+      - name: Install platform-compatible pinned runtime
+        shell: python
+        run: |
+          from pathlib import Path
+          import os,re,subprocess,sys
+          # The native API explicitly uses asyncio, rather than the optional Unix loop.
+          source=Path('backend/requirements.lock').read_text().replace('uvicorn[standard]==','uvicorn==')
+          source,count=re.subn(r'(?m)^(uvloop==[^\s]+) ', r"\1 ; sys_platform != 'win32' and sys_platform != 'darwin' ", source)
+          assert count==1, 'Review the platform-specific runtime lock.'
+          lock=Path('backend/training-runtime.lock')
+          lock.write_text(source)
+          if os.name=='nt':
+              subprocess.run([sys.executable,'-m','pip','install','colorama==0.4.6'],check=True)
+          subprocess.run([sys.executable,'-m','pip','install','-r',str(lock)],check=True)
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+        env: {NEXT_PUBLIC_POS_TRAINING: '1', NEXT_TELEMETRY_DISABLED: '1'}
+      - run: python scripts/training/prepare-web.py
+      - run: python scripts/training/build-desktop.py
+      - run: npx playwright install chromium
+        working-directory: frontend
+      - name: Run actual packaged application and verify saved work after restart
+        shell: python
+        run: |
+          from pathlib import Path
+          import os,subprocess,sys
+          executable=Path('dist/Hidden Oasis POS Training/Hidden Oasis POS Training.exe') if os.name=='nt' else Path('dist/Hidden Oasis POS Training.app/Contents/MacOS/Hidden Oasis POS Training')
+          subprocess.run([sys.executable,'scripts/training/ci-run.py','--executable',str(executable)],check=True)
+      - name: Build and verify offline role media installer (fictional integrity fixture)
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --name Start-Training --paths backend scripts/training/install-approved-media.py
+          if ($LASTEXITCODE -ne 0) { throw 'Role-media helper build failed' }
+          & dist/Start-Training.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Role-media fixture failed' }
+          (Get-FileHash dist/Start-Training.exe -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content dist/Start-Training.exe.sha256 -Encoding ascii
+      - run: python scripts/training/archive.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: pos-training-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/Start-Training.exe
+            dist/Start-Training.exe.sha256
+            dist/RELEASE.json
+            dist/SHA256SUMS.txt
+            dist/TRAINING-VERIFICATION.json
+            dist/START-HERE.txt
+            dist/TRAINER.md
+            frontend/training-report
+            frontend/training-test-results

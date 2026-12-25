@@ -71,3 +71,15 @@ The hosted training gate runs both the original course/browser checks and
 the separate breakfast owner-preview cashier desktop and kitchen tablet
 checks. A normal course never exposes the preview lessons or breakfast
 practice navigation.
+
+## Extra videos (reference only)
+
+The review candidate adds an independent local video library namespace, not course lessons.
+The exact owner-approved role/file/SHA catalogue requires
+`approved-media/companion-manifest.json` with a single `staff` or `manager`
+group and matching approved entries. Copy only the applicable, already verified
+clip bytes to the same directory, preserving the existing graded manifest and learner history.
+Never place a supervisor package on a general staff device. Never merge the two groups.
+These clips appear only in Video library as Extra video · no grades; a reference cannot
+acknowledge or unlock a graded lesson, assessment or breakfast preview. The original
+course, version, independent practice, approval and previous results stay unchanged.

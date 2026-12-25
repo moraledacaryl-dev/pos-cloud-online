@@ -7,7 +7,7 @@ export function TrainingVideo({ video, onEnded }) {
   return <div className="training-video-frame">
     <video key={video.revision} controls playsInline preload="metadata" onEnded={onEnded}
       onError={() => setFailed(true)} aria-label={video.title + ' demonstration'}
-      src={'/api/training/video/' + encodeURIComponent(video.lesson) + '?rev=' + encodeURIComponent(video.revision)} />
+      src={'/api/training/' + (video.reference ? 'companion/' : 'video/') + encodeURIComponent(video.lesson) + '?rev=' + encodeURIComponent(video.revision)} />
     {failed && <p role="alert">This video could not be opened. Ask your trainer to check the approved local media package.</p>}
     <p className="training-small">Sample app demonstration only. Player controls include full screen. No live guest, payment or inventory information should appear.</p>
   </div>;
