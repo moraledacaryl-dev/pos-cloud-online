@@ -1478,6 +1478,8 @@ def create_order(db: Session, payload: OrderCreate, user_id: int | None = None, 
     db.add(row)
     if breakfast_authorization:
         from app.services.breakfast_orders import enqueue_link
+        from app.services.breakfast_preparation import queue
+        queue(db,row,breakfast_authorization,user_id)
         enqueue_link(db,row)
         if _money(row.total_amount)==0:
             # Included-only meals need no fake tender or accounting cash movement.
@@ -2561,6 +2563,9 @@ def void_order(db: Session, order_id: int, reason: str, user_id: int | None = No
     # direct service call; the locked policy matches the API authorization.
     assert_order_action(row.status, 'void')
     approval = _record_approval(db, approval_type='void', entity_type='order', entity_id=row.id, requested_by_user_id=user_id, approved_by_user_id=approved_by_user_id, requested_reason=reason, request_details={'order_id': row.id, 'order_no': row.order_no}, required=True, commit=False)
+    if row.breakfast_reservation_id:
+        from app.services.breakfast_preparation import void_tasks
+        void_tasks(db,row,user_id)
     row.status = 'voided'
     row.void_reason = reason
     row.kitchen_status = 'voided'

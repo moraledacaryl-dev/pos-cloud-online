@@ -22,6 +22,7 @@ depends_on = None
 # their owning migration remains the source of truth for creation.
 POST_INITIAL_TABLES = {
     'customer_display_devices',  # owned by 0009_customer_display_devices
+    'breakfast_drink_tasks',  # owned by 0017_breakfast_drink_task
 }
 
 # 0001 still builds legacy tables from live ORM metadata. Columns introduced by

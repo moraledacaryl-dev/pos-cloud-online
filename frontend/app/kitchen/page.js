@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchKitchenTickets, updateKitchenLineStatus } from '../../lib/api';
 import { createKitchenStreamTicket, kitchenStreamUrl } from '../../lib/kdsStream';
 import { badgeClass, kitchenStatusLabel, sourceLabel, statusBadgeClass, useGroupedKitchenTickets } from '../../lib/kitchen';
+import BreakfastPreparationPanel from '../../components/BreakfastPreparationPanel';
 import ActionModal from '../../components/ActionModal';
 import TicketRecipeDrawer from '../../components/TicketRecipeDrawer';
 import { useCurrentUser } from '../../lib/useCurrentUser';
@@ -326,6 +327,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
         </div>
       </section>
 
+      <BreakfastPreparationPanel station={station}/>
       <section className="section kds-controls">
         <div className="segmented kds-segmented">
           {STATIONS.map((item) => <button key={item.key || 'all'} type="button" className={`toggle-btn ${station === item.key ? 'on' : ''}`} onClick={() => setStation(item.key)}>{item.label}</button>)}

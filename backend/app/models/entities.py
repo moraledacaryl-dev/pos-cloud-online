@@ -504,3 +504,16 @@ class AuditLog(Base, TimestampMixin):
     status_code: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     details_json: Mapped[str] = mapped_column(Text, default='{}')
     actor: Mapped['User'] = relationship()
+
+class BreakfastDrinkTask(Base, TimestampMixin):
+    """Non-sale preparation task; deliberately no catalog, price or stock fields."""
+    __tablename__ = 'breakfast_drink_tasks'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey('pos_orders.id'), index=True)
+    meal_line_id: Mapped[int] = mapped_column(ForeignKey('pos_order_lines.id'), unique=True)
+    guest_slot: Mapped[int] = mapped_column(Integer)
+    drink_choice: Mapped[str] = mapped_column(String(30))
+    station: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(20))
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    __table_args__ = (UniqueConstraint('order_id','guest_slot',name='uq_breakfast_drink_slot'),)

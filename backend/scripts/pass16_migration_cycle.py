@@ -20,7 +20,8 @@ PREVIOUS = "0012_catalog_pricing_rules"
 PRICING = "0013_generic_selling_rules"
 PASSWORD = "0014_staff_password_change"
 ORDER_IDENTITY = "0015_order_create_idempotency"
-CURRENT = "0016_breakfast_reservation"
+BREAKFAST = "0016_breakfast_reservation"
+CURRENT = "0017_breakfast_drink_task"
 TABLES = (
     "users", "outlets", "registers", "register_sessions", "catalog_items",
     "pos_orders", "pos_order_lines", "pos_order_payments",
@@ -103,12 +104,14 @@ def verify(url: str, revision: str, baseline: dict[str, tuple[int, str]]) -> Non
     assert actual == revision, (actual, revision)
     for field in ("pricing_tags_json", "conditional_prices_json"):
         assert (field in columns) == (revision != PREVIOUS), (field, revision)
-    assert ("must_change_password" in columns) == (revision in {PASSWORD, ORDER_IDENTITY, CURRENT})
-    assert ("creation_payload_digest" in columns) == (revision in {ORDER_IDENTITY, CURRENT})
+    assert ("must_change_password" in columns) == (revision in {PASSWORD, ORDER_IDENTITY, BREAKFAST, CURRENT})
+    assert ("creation_payload_digest" in columns) == (revision in {ORDER_IDENTITY, BREAKFAST, CURRENT})
     for field in ("breakfast_reservation_id", "breakfast_booking_key"):
-        assert (field in columns) == (revision == CURRENT), (field, revision)
-    if revision == CURRENT:
-        with psycopg.connect(url) as conn:
+        assert (field in columns) == (revision in {BREAKFAST, CURRENT}), (field, revision)
+    with psycopg.connect(url) as conn:
+        assert (conn.execute("SELECT to_regclass('public.breakfast_drink_tasks')").fetchone()[0] is not None) == (revision == CURRENT)
+        if revision == CURRENT:
+            assert conn.execute("SELECT count(*) FROM breakfast_drink_tasks").fetchone()[0] == 0
             assert conn.execute("SELECT count(*) FROM users WHERE must_change_password").fetchone()[0] == 0
     assert current == baseline, "Migration changed synthetic financial/catalog source records"
 
@@ -222,6 +225,22 @@ def main() -> None:
         conn.execute("UPDATE pos_orders SET breakfast_reservation_id = NULL, breakfast_booking_key = NULL WHERE order_no = 'PASS16-SALE-1'")
     verify(url, CURRENT, baseline)
     print("PASS16_BREAKFAST_EVIDENCE_DOWNGRADE_REFUSED=PASS", flush=True)
+
+    # The new non-sale drink table is additive. Never drop actual evidence.
+    migrate(url, "downgrade", BREAKFAST)
+    verify(url, BREAKFAST, baseline)
+    migrate(url, "upgrade", CURRENT)
+    verify(url, CURRENT, baseline)
+    with psycopg.connect(url) as conn:
+        order_id, line_id = conn.execute("SELECT o.id,l.id FROM pos_orders o JOIN pos_order_lines l ON l.order_id=o.id WHERE o.order_no='PASS16-SALE-1' ORDER BY l.id LIMIT 1").fetchone()
+        conn.execute("INSERT INTO breakfast_drink_tasks (order_id,meal_line_id,guest_slot,drink_choice,station,status) VALUES (%s,%s,1,'brewed_coffee','cafe','served')",(order_id,line_id))
+    migrate(url, "downgrade", BREAKFAST, expect_failure=True, refusal="Breakfast drink evidence exists")
+    assert db_state(url)[0] == CURRENT
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT count(*) FROM breakfast_drink_tasks WHERE order_id=%s AND meal_line_id=%s AND status='served'",(order_id,line_id)).fetchone()[0] == 1
+        conn.execute("DELETE FROM breakfast_drink_tasks WHERE order_id=%s AND meal_line_id=%s",(order_id,line_id))
+    verify(url, CURRENT, baseline)
+    print("PASS16_POPULATED_BREAKFAST_DRINK_DOWNGRADE_REFUSED=PASS", flush=True)
 
     print(f"MIGRATION_CYCLE_ELAPSED_SECONDS={int(time.monotonic() - started)}")
     print("PASS16_SYNTHETIC_MIGRATION_REHEARSAL=PASS")
