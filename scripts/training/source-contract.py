@@ -28,6 +28,17 @@ if candidate:
     for lesson_id in ("BF-RECEPTION-01", "BF-CASHIER-01", "BF-KITCHEN-01"):
         assert lesson_id in draft and all(row["id"] != lesson_id for row in LESSONS)
     print("Reviewed candidate only; existing employee course unchanged:", candidate["source_commit"])
+enrollment = contract.get("staff_enrollment_review")
+if enrollment:
+    assert enrollment["state"] == "owner_review_only"
+    assert enrollment["activation_confirmed"] is False
+    assert enrollment["media_approved"] is False
+    assert enrollment["source_commit"] != SOURCE
+    draft = (root / enrollment["lesson_draft"]).read_text()
+    assert "owner review only (not active)" in draft
+    for lesson_id in ("AUTH-OWNER-01", "AUTH-OWNER-02", "AUTH-STAFF-01"):
+        assert lesson_id in draft and all(row["id"] != lesson_id for row in LESSONS)
+    print("Reviewed enrollment candidate; employee course and media approval unchanged:", enrollment["source_commit"])
 assert len({l["id"] for l in LESSONS}) == len(LESSONS) == 45
 for lesson in LESSONS:
     assert len(lesson["steps"]) >= 3 and lesson["correct"] not in lesson["wrong"]
