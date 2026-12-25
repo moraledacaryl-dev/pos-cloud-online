@@ -139,7 +139,7 @@ def test_populated_breakfast_migration_preserves_old_orders(tmp_path):
         assert [x[:-2] for x in c.execute('SELECT * FROM pos_orders').fetchall()]==before
         assert c.execute('SELECT breakfast_reservation_id,breakfast_booking_key FROM pos_orders').fetchall()==[(None,None)]
         assert c.execute('SELECT * FROM pos_order_payments').fetchall()==payments
-        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0016_breakfast_reservation'
+        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0017_breakfast_drink_task'
 
 def test_breakfast_same_booking_charge_once_and_reject_override(setup):
     db,sid,meal,extra=setup
@@ -238,3 +238,37 @@ def test_exact_live_all_day_breakfast_category_not_fuzzy(setup):
         create_breakfast_order(db,build(sid,other.id,included_only=True),21,gateway=gateway)
     db.rollback();assert db.query(PosOrder).count()==0
     assert create_breakfast_order(db,build(sid,meal,included_only=True),21,gateway=gateway)['total_amount']==0
+
+def test_actual_included_drink_tasks_are_non_sale_and_idempotent(setup,monkeypatch):
+    from types import SimpleNamespace
+
+    from app.models.entities import BreakfastDrinkTask, PosOrderLine
+    from app.services import breakfast_preparation as prep
+    db,sid,meal,extra=setup
+    monkeypatch.setenv('POS_BREAKFAST_PRESELECTION_ENABLED','true')
+    monkeypatch.setenv('POS_BREAKFAST_DRINK_STATION','cafe')
+    p=build(sid,meal,extra)
+    with pytest.raises(ValueError,match='included drink'):create_breakfast_order(db,p,21,gateway=gateway)
+    db.rollback()
+    p.choices[0].drink_choice='brewed_coffee'
+    p.choices[1].drink_choice='sikwate'
+    result=create_breakfast_order(db,p,21,gateway=gateway)
+    assert result['total_amount']==345
+    assert db.query(PosOrderLine).count()==3
+    assert db.query(BreakfastDrinkTask).count()==2
+    assert create_breakfast_order(db,p,21,gateway=gateway)['id']==result['id']
+    assert db.query(BreakfastDrinkTask).count()==2
+    assert db.query(PosOrderPayment).count()==0 and db.query(CashMovement).count()==0
+    cook=SimpleNamespace(role='kitchen',id=5)
+    cafe=SimpleNamespace(role='barista',id=6)
+    assert prep.tasks(db,cook)==[]
+    tasks=prep.tasks(db,cafe)
+    assert {t['drink_name'] for t in tasks}=={'Brewed coffee','Sikwate'}
+    with pytest.raises(PermissionError):prep.transition(db,tasks[0]['id'],'in_progress',cook)
+    assert prep.transition(db,tasks[0]['id'],'in_progress',cafe)=={'status':'in_progress'}
+    assert prep.transition(db,tasks[0]['id'],'in_progress',cafe)=={'status':'in_progress'}
+    with pytest.raises(ValueError):prep.transition(db,tasks[0]['id'],'served',cafe)
+    db.rollback()
+    assert prep.transition(db,tasks[0]['id'],'ready',cafe)=={'status':'ready'}
+    assert prep.transition(db,tasks[0]['id'],'served',cafe)=={'status':'served'}
+    assert db.query(PosOrderLine).count()==3 and db.query(PosOrderPayment).count()==0

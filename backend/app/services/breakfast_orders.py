@@ -20,6 +20,8 @@ SOURCE='canonical_breakfast'
 EVENT='breakfast.redemption.link'
 class BreakfastUnavailable(ValueError): pass
 class BreakfastQuoteChanged(ValueError): pass
+class BreakfastPlanChanged(ValueError): pass
+PLAN_CHANGED='Breakfast plan changed. Refresh before sending. No reservation was created.'
 QUOTE_CHANGED='Breakfast price changed. Refresh and review before sending. No reservation was created.'
 class Strict(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -29,6 +31,8 @@ class Choice(Strict):
     catalog_item_id:StrictInt=Field(gt=0)
     note:str=Field(default='',max_length=500)
     modifiers:list[dict]=Field(default_factory=list,max_length=30)
+    drink_choice:Literal['brewed_coffee','sikwate']|None=None
+    plan_revision:StrictInt|None=Field(default=None,ge=1)
 class Extra(Strict):
     catalog_item_id:StrictInt=Field(gt=0)
     quantity:StrictInt=Field(ge=1,le=100)
@@ -75,6 +79,8 @@ def call(path,body=None):
             detail=response.json().get('detail','Breakfast request rejected.')
             if response.status_code==409 and isinstance(detail,dict) and detail.get('code')=='breakfast_quote_changed':
                 raise BreakfastQuoteChanged(QUOTE_CHANGED)
+            if response.status_code==409 and isinstance(detail,dict) and detail.get('code')=='breakfast_plan_changed':
+                raise BreakfastPlanChanged(PLAN_CHANGED)
             raise ValueError(detail)
         if response.status_code!=200:raise BreakfastUnavailable('Breakfast connection unavailable. Check the same request; do not start another ticket.')
         return response.json()
@@ -102,11 +108,17 @@ def list_choices(db):
              'breakfast':is_breakfast_catalog_item(r),
              'modifiers':json.loads(r.modifier_groups_json or '[]')} for r in rows if r.availability_override is not False]
 
+def choice_data(value):
+    data=value.model_dump(mode='json')
+    for key in ('drink_choice','plan_revision'):
+        if data.get(key) is None:data.pop(key,None)
+    return data
+
 def _assignment(payload,actor_id):
     return {'client_request_id':payload.client_request_id,'booking_id':payload.booking_id,
             'service_date':payload.service_date.isoformat(),'actor_id':actor_id,
             'expected_additional_price':format(payload.expected_additional_price,'f') if payload.expected_additional_price is not None else None,
-            'choices':[x.model_dump(mode='json') for x in payload.choices],'extras':[x.model_dump(mode='json') for x in payload.extras]}
+            'choices':[choice_data(x) for x in payload.choices],'extras':[x.model_dump(mode='json') for x in payload.extras]}
 
 def create_breakfast_order(db,payload,actor_id,*,gateway=call):
     service_date=payload.service_date.isoformat()
@@ -122,6 +134,11 @@ def create_breakfast_order(db,payload,actor_id,*,gateway=call):
             raise ValueError('Choose an open register for today’s confirmed breakfast date.')
         if len({x.guest_slot for x in payload.choices})!=len(payload.choices):raise ValueError('Each guest must have one distinct slot.')
         _catalog(db,payload.choices,payload.extras)
+        from app.services import breakfast_preparation as prep
+        if prep.enabled():
+            prep.station()
+            if any(not c.drink_choice for c in payload.choices):raise ValueError('Choose one included drink for every guest.')
+        elif any(c.drink_choice or c.plan_revision for c in payload.choices):raise ValueError('Breakfast planning is not active.')
     authorization=gateway('reserve',assign)
     # Verify the immutable Accounting snapshot (the client carries only its displayed expected quote).
     try:
