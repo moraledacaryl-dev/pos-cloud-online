@@ -45,6 +45,9 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
     store = Store(root)
     preview_enabled = os.environ.get("POS_TRAINING_BREAKFAST_PREVIEW") == "1" if breakfast_preview is None else bool(breakfast_preview)
     preview_ids = {row["id"] for row in BREAKFAST_PREVIEW_LESSONS}
+    # A separate sentinel can authorize only explicit owner TEST mode; it can
+    # never compare equal to an approved MP4's 64-character SHA-256 revision.
+    owner_test_revision = "owner-test-no-approved-media"
     course_lessons = LESSONS + (BREAKFAST_PREVIEW_LESSONS if preview_enabled else [])
     course_by_id = {**BY_ID, **{row["id"]: row for row in BREAKFAST_PREVIEW_LESSONS}}
     media = MediaCatalogue(root, {row["id"]: row for row in course_lessons})
@@ -64,8 +67,11 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         if free and free["version"] == VERSION and supplied == free["id"]:
             return learner, free
         attempt = store.attempt(learner)
-        if attempt and attempt["lesson"] in preview_ids and not preview_enabled:
-            raise HTTPException(403, "Breakfast practice is owner preview only.")
+        if attempt and attempt["lesson"] in preview_ids:
+            if not preview_enabled:
+                raise HTTPException(403, "Breakfast practice is owner preview only.")
+            if not preview_attempt_current(learner, attempt):
+                raise HTTPException(409, "Breakfast video or permission changed. Start a fresh owner-preview practice after the current video and trainer check.")
         if not attempt or attempt["version"] != VERSION:
             raise HTTPException(409, "Choose a current lesson from your course.")
         if (write or supplied) and supplied != attempt["id"]:
@@ -105,6 +111,8 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         if not attempt or attempt["lesson"] in preview_ids and not preview_enabled:
             return None
         learner = store.learner(attempt["learner_id"])
+        if attempt["lesson"] in preview_ids and not preview_attempt_current(learner, attempt):
+            return None
         lesson = for_role(course_by_id[attempt["lesson"]], learner["role"])
         fixture = attempt["fixture"]
         prelesson = bool(attempt.get("prelesson_revision"))
@@ -138,18 +146,48 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
             result=attempt["result"],
         )
 
-    def preview_unlocked(learner, lesson):
-        return bool(store.one("SELECT lesson FROM breakfast_preview_unlocks WHERE learner_id=? AND lesson=? AND version=?",
-                              (learner["id"], lesson["id"], VERSION)))
+    def preview_revision(learner, lesson, entry):
+        if not preview_enabled or learner["role"] not in lesson["roles"]:
+            return None
+        if entry:
+            return entry["revision"]
+        if media.approval_declared_or_invalid(learner["role"], lesson["id"]):
+            return None  # An unusable approval must never fall through to owner TEST.
+        return owner_test_revision
+
+    def preview_unlocked(learner, lesson, revision):
+        if not revision:
+            return False
+        row = store.one("SELECT media_revision FROM breakfast_preview_unlocks WHERE learner_id=? AND lesson=? AND version=?",
+                        (learner["id"], lesson["id"], VERSION))
+        return bool(row and row["media_revision"] == revision)
+
+    def preview_attempt_current(learner, attempt):
+        lesson = course_by_id[attempt["lesson"]]
+        entry = media.entries(learner["role"], only_lesson=lesson["id"]).get(lesson["id"])
+        revision = preview_revision(learner, lesson, entry)
+        if not revision or not preview_unlocked(learner, lesson, revision):
+            return False
+        if entry:
+            return (attempt.get("prelesson_revision") == revision
+                    and bool(prelesson_state(learner, lesson, entry)["passed"]))
+        return revision == owner_test_revision and not attempt.get("prelesson_revision")
 
     def preview_status(learner):
         if not preview_enabled:
             return []
         entries = media.entries(learner["role"])
-        return [{"lesson": row["id"], "title": row["title"], "unlocked": preview_unlocked(learner, row),
-                 "media_approved": row["id"] in entries,
-                 "prelesson_passed": bool(prelesson_state(learner, row, entries[row["id"]])["passed"]) if row["id"] in entries else False}
-                for row in BREAKFAST_PREVIEW_LESSONS if learner["role"] in row["roles"]]
+        result = []
+        for row in BREAKFAST_PREVIEW_LESSONS:
+            if learner["role"] not in row["roles"]:
+                continue
+            entry = entries.get(row["id"])
+            revision = preview_revision(learner, row, entry)
+            result.append({"lesson": row["id"], "title": row["title"], "revision": revision,
+                           "unlocked": preview_unlocked(learner, row, revision),
+                           "media_approved": bool(entry), "media_unavailable": revision is None,
+                           "prelesson_passed": bool(prelesson_state(learner, row, entry)["passed"]) if entry else False})
+        return result
 
     def report(learner):
         history = store.history(learner["id"])
@@ -339,8 +377,10 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         ]}
 
     @app.get("/api/training/video/{lesson_id}")
-    def video(lesson_id: str, request: Request):
+    def video(lesson_id: str, request: Request, rev: str | None = None):
         _, _, entry = media_lesson(request, lesson_id)
+        if rev is not None and rev != entry["revision"]:
+            raise HTTPException(409, "The video changed. Reopen the lesson.")
         return FileResponse(entry["path"], media_type="video/mp4")
 
     @app.get("/api/training/prelesson/{lesson_id}")
@@ -505,13 +545,17 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         lesson = course_by_id.get(payload.lesson)
         if not lesson or learner["role"] not in lesson["roles"] or lesson["id"] in preview_ids and not preview_enabled:
             raise HTTPException(403, "Choose a lesson assigned to your duty.")
-        if lesson["id"] in preview_ids and not preview_unlocked(learner, lesson):
-            raise HTTPException(409, "Ask your trainer to open this owner-preview practice after the lesson.")
+        entry = media.entries(learner["role"], only_lesson=lesson["id"]).get(lesson["id"])
+        if lesson["id"] in preview_ids:
+            revision = preview_revision(learner, lesson, entry)
+            if revision is None:
+                raise HTTPException(409, "The approved video is unavailable. Ask your trainer to check it.")
+            if not preview_unlocked(learner, lesson, revision):
+                raise HTTPException(409, "Ask your trainer to open this owner-preview practice after the current lesson.")
         if payload.mode not in ({"review"} if lesson["kind"] == "read" else {"guided", "assisted", "independent"}):
             raise HTTPException(422, "Choose a practice stage.")
         history = store.history(learner["id"])
         passed = {h["mode"] for h in history if h["lesson"] == lesson["id"] and h["version"] == VERSION and h["status"] == "passed"}
-        entry = media.entries(learner["role"]).get(lesson["id"])
         revision = None
         if entry:
             if payload.mode not in {"independent", "review"}:
@@ -604,6 +648,8 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         previous = store.one("SELECT * FROM attempts WHERE id=? AND learner_id=?", (payload.id, learner["id"]))
         if not previous or previous["version"] != VERSION or previous["lesson"] in preview_ids and not preview_enabled:
             raise HTTPException(404, "Choose a current saved attempt from your history.")
+        if previous["lesson"] in preview_ids and not preview_attempt_current(learner, previous):
+            raise HTTPException(409, "Your earlier work is kept. Start a fresh owner-preview practice after the current video and trainer check.")
         with store.connect() as db:
             db.execute("UPDATE attempts SET status='paused' WHERE id=? AND status='active'", (learner["current_attempt"],))
             db.execute("UPDATE attempts SET status='active' WHERE id=? AND status='paused'", (previous["id"],))
@@ -623,6 +669,7 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
     class PreviewUnlock(BaseModel):
         learner: str
         lesson: str
+        revision: str = Field(min_length=1, max_length=64)
 
     @app.post("/api/training/breakfast-preview/unlock")
     def unlock_breakfast_preview(payload: PreviewUnlock, request: Request):
@@ -633,11 +680,17 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
         lesson = course_by_id.get(payload.lesson)
         if not learner or not lesson or lesson["id"] not in preview_ids or learner["role"] not in lesson["roles"]:
             raise HTTPException(422, "Choose the assigned breakfast preview lesson.")
-        entry = media.entries(learner["role"]).get(lesson["id"])
+        entry = media.entries(learner["role"], only_lesson=lesson["id"]).get(lesson["id"])
+        revision = preview_revision(learner, lesson, entry)
+        if revision is None:
+            raise HTTPException(409, "The approved video is unavailable. Check the local media file.")
+        if payload.revision != revision:
+            raise HTTPException(409, "The video or preview mode changed. Refresh the trainer review before opening practice.")
         if entry and not prelesson_state(learner, lesson, entry)["passed"]:
             raise HTTPException(409, "Watch the approved video and pass its questions before opening practice.")
-        store.execute("INSERT OR IGNORE INTO breakfast_preview_unlocks(learner_id,lesson,version) VALUES(?,?,?)",
-                      (learner["id"], lesson["id"], VERSION))
+        store.execute("INSERT INTO breakfast_preview_unlocks(learner_id,lesson,version,media_revision) VALUES(?,?,?,?) "
+                      "ON CONFLICT(learner_id,lesson,version) DO UPDATE SET media_revision=excluded.media_revision,created_at=CURRENT_TIMESTAMP",
+                      (learner["id"], lesson["id"], VERSION, revision))
         return report(learner)
 
     @app.get("/api/training/trainer")

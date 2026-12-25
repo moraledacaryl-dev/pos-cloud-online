@@ -58,9 +58,9 @@ Only an explicitly launched local owner preview
 practice IDs. No live keys, connection, real guest data, or external calls
 are used. Trainer unlock is required per eligible named practice learner.
 If an approved, hash-verified video exists, the video acknowledgment and
-questions must pass first, then the trainer opens that lesson. The preview
+questions must pass first, then the trainer opens that exact video revision. A revised approved clip or older owner-test unlock requires a fresh video check and trainer permission; earlier practice history is preserved. The preview
 may be reviewed without an approved video only in the explicit owner test
-mode; do not distribute that mode or publish any pending video to staff.
+mode, using a separate no-media owner-test permission. A declared but unusable approved clip cannot use that bypass; do not distribute that mode or publish any pending video to staff.
 Each practice opens a new fictional, independent booking/entitlement and
 real local POS order/KDS record. The owner may review cashier and kitchen
 practice before deciding on media approval and release. Reception allowance

@@ -32,6 +32,10 @@ class Store:
                 db.execute("ALTER TABLE attempts ADD COLUMN workspace TEXT NOT NULL DEFAULT '{}'")
             if "prelesson_revision" not in {row[1] for row in db.execute("PRAGMA table_info(attempts)")}:
                 db.execute("ALTER TABLE attempts ADD COLUMN prelesson_revision TEXT")
+            # Old version-only unlocks remain recorded, but NULL grants no
+            # current media authority. No scored attempt/history is changed.
+            if "media_revision" not in {row[1] for row in db.execute("PRAGMA table_info(breakfast_preview_unlocks)")}:
+                db.execute("ALTER TABLE breakfast_preview_unlocks ADD COLUMN media_revision TEXT")
             if [r[0] for r in db.execute("SELECT version FROM metadata")] != [1]:
                 raise RuntimeError("This progress file needs a newer training application.")
         if os.name == "posix":
