@@ -86,7 +86,7 @@
     "frontend/app/pos/page.js": "86305b874c520e44d0e2dde2dbfd36ff0ae83679089919e0fba63a9b45a27879",
     "frontend/app/room-charges/page.js": "9e5e8fe98384a316279691ae8002d0a5ae86d29d411fd7bb1a94bec1bdeb0c0f",
     "frontend/app/settings/page.js": "fed1498a304662767c4a3ceb32fd805aa6fc36b45fae19f9b47b4c7ef7be823a",
-    "frontend/app/users/page.js": "c9b2412437f09d979fb3412115cdc53fab84446ccabcc67feebccd50bd84dde1",
+    "frontend/app/users/page.js": "9c3d84ed7dce47c1926de9eccd2c63fdf47f7f4f9ee73fafdd5ba5cc7b2ad310",
     "frontend/components/BreakfastPreparationPanel.js": "fb17a6c0ffd659bfdd19d6c0262167d60f2ff94057ed38f8a4a4433272e8e025",
     "frontend/components/OperationalRoleAccess.js": "06efd023b066b49ec05c87ab7597f73e2b9d5a650111e54d423295bd36925834",
     "frontend/components/TicketRecipeDrawer.js": "004c2e571bd341a7604ca3f29a079d6d897d9759a7c43da5777b0502f24bc46a",

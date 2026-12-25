@@ -177,15 +177,15 @@ export default function UsersPage() {
         <h2>Create linked staff login</h2>
         <p className="muted">Choose an active employee and their work role. New staff must change their temporary password on first sign-in.</p>
         <form className="form-grid" onSubmit={enrollLinkedAccount}>
-          <label className="field">Staff<select required value={enrollment.staff_identity_id} onChange={(e) => setEnrollment((v) => ({ ...v, staff_identity_id: e.target.value }))}>
+          <label className="field">Staff<select aria-label="Staff" required value={enrollment.staff_identity_id} onChange={(e) => setEnrollment((v) => ({ ...v, staff_identity_id: e.target.value }))}>
             <option value="">Choose staff</option>
             {selectableStaff.map((x) => <option key={x.id} value={x.id}>{x.employee_code} · {x.display_name}</option>)}
           </select></label>
-          <label className="field">Work role<select required value={enrollment.role} onChange={(e) => setEnrollment((v) => ({ ...v, role: e.target.value, breakfast_drinks: false }))}>
+          <label className="field">Work role<select aria-label="Work role" required value={enrollment.role} onChange={(e) => setEnrollment((v) => ({ ...v, role: e.target.value, breakfast_drinks: false }))}>
             <option value="">Choose role</option><option value="staff">Staff (login only)</option><option value="kitchen">Kitchen</option><option value="barista">Barista (tickets only)</option>
           </select></label>
           {enrollment.role === 'kitchen' && <label><input type="checkbox" checked={enrollment.breakfast_drinks} onChange={(e) => setEnrollment((v) => ({ ...v, breakfast_drinks: e.target.checked }))}/> Café breakfast drinks only</label>}
-          <label className="field">Temporary password<select value={enrollment.credential_delivery} onChange={(e) => setEnrollment((v) => ({ ...v, credential_delivery: e.target.value }))}>
+          <label className="field">Temporary password<select aria-label="Temporary password" value={enrollment.credential_delivery} onChange={(e) => setEnrollment((v) => ({ ...v, credential_delivery: e.target.value }))}>
             <option value="owner_reset">Set at onboarding</option><option value="show_once">Generate and reveal now</option>
           </select></label>
           <button className="primary" disabled={enrolling || !!createdCredential || !enrollment.staff_identity_id || !enrollment.role}>{enrolling ? 'Creating…' : 'Create linked login'}</button>

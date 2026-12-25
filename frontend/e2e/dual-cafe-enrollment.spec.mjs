@@ -65,11 +65,12 @@ test('owner enrolls a linked staff identity without receiving a password', async
     }[pathname] ?? [] });
   });
   await page.goto('/users');
-  await page.getByLabel('Staff', { exact: true }).selectOption('18');
-  await page.getByLabel('Work role').selectOption('staff');
+  await expect(page.getByRole('heading', { name: 'Create linked staff login' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Staff', exact: true }).selectOption('18');
+  await page.getByRole('combobox', { name: 'Work role', exact: true }).selectOption('staff');
   await page.getByRole('button', { name: 'Create linked login', exact: true }).click();
   await expect(page.getByText('Linked login created. Set a temporary password in Edit when staff start.')).toBeVisible();
-  await expect(page.getByLabel('Staff', { exact: true }).locator('option[value="18"]')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Staff', exact: true }).locator('option[value="18"]')).toHaveCount(0);
   await expect(page.getByLabel('Generated temporary password')).toHaveCount(0);
   expect(writes).toEqual([{staff_identity_id:18,role:'staff',breakfast_drinks:false,credential_delivery:'owner_reset'}]);
 });
