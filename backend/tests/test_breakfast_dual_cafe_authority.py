@@ -139,3 +139,18 @@ def test_dual_role_via_actual_preparation_routes(monkeypatch):
             db.commit()
         assert client.post('/breakfast/drink-tasks/999/status', json={'status': 'in_progress'}).status_code == 403
     engine.dispose()
+
+
+def test_full_combo_preparation_and_workspace_follow_settings(authority, monkeypatch):
+    db,user,_=authority
+    user.role='kitchen_barista'
+    db.commit()
+    assert prep.roles(db,user) == (True,True)
+    assert {'pos.use','kitchen.view','recipes.view'} <= get_user_permission_keys(db,user)
+    monkeypatch.setenv('POS_BREAKFAST_DRINK_STATION','bar')
+    assert prep.roles(db,user) == (True,False)
+    monkeypatch.setenv('POS_BREAKFAST_DRINK_STATION','cafe')
+    db.add(SystemSetting(key='operational_role_access.barista',value_json=json.dumps({'tickets':False,'terminal':False,'recipes':True})))
+    db.commit()
+    assert prep.roles(db,user) == (True,False)
+    assert 'pos.use' not in get_user_permission_keys(db,user)

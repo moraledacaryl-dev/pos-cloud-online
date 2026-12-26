@@ -83,11 +83,10 @@ def test_inactive_unknown_and_collision_fail_closed(synthetic):  # noqa: F811
     assert client.post(PATH, headers=bearer(owner), json={'staff_identity_id': active, 'role':'staff'}).status_code == 409
 
 
-def test_link_failure_rolls_back_and_bartender_cannot_get_checkout(synthetic, monkeypatch):  # noqa: F811
+def test_link_failure_rolls_back_and_barista_respects_terminal_setting(synthetic, monkeypatch):  # noqa: F811
     client, factory = synthetic
     owner = login(client, 'test-owner', OWNER).json()
     active = add_identity(factory, 5)
-    assert client.post(PATH, headers=bearer(owner), json={'staff_identity_id': active,'role':'barista'}).status_code == 409
     with factory() as db:
         db.add(SystemSetting(key='operational_role_access.barista', value_json='{"tickets":true,"terminal":false,"recipes":true}'))
         db.commit()
@@ -129,3 +128,70 @@ def test_only_owner_may_enroll_and_kitchen_dual_has_no_cashier(synthetic):  # no
         assert get_user_permission_keys(db, user) == {'kitchen.view','recipes.view'}
         codes = {db.get(Role, r.role_id).code for r in db.query(UserRole).filter_by(user_id=user.id)}
         assert codes == {'kitchen','barista'}
+
+
+def test_full_combined_and_barista_with_owner_settings_and_role_edit(synthetic):  # noqa: F811
+    client, factory = synthetic
+    owner = login(client, 'test-owner', OWNER).json()
+    combined_id = add_identity(factory, 7)
+    barista_id = add_identity(factory, 8)
+    combined = client.post(PATH, headers=bearer(owner), json={'staff_identity_id': combined_id,'role':'kitchen_barista','credential_delivery':'show_once'})
+    assert combined.status_code == 200, combined.text
+    other = client.post(PATH, headers=bearer(owner), json={'staff_identity_id': barista_id,'role':'barista'})
+    assert other.status_code == 200, other.text
+    account = combined.json()
+    uid = account['id']
+    target = '/api/auth/users/' + str(uid) + '/work-role'
+    with factory() as db:
+        for i in (uid, other.json()['id']):
+            permissions = get_user_permission_keys(db, db.get(User,i))
+            assert {'pos.use','kitchen.view','recipes.view','cash.manage','orders.manage'} <= permissions
+            assert not {'users.manage','roles.manage','settings.manage','room_charges.verify_booking','room_charges.post_settlement','*'} & permissions
+        db.add(SystemSetting(key='operational_role_access.barista', value_json='{"tickets":true,"terminal":false,"recipes":true}'))
+        db.commit()
+        assert get_user_permission_keys(db, db.get(User,uid)) == {'kitchen.view','recipes.view'}
+        setting = db.query(SystemSetting).filter_by(key='operational_role_access.barista').one()
+        db.delete(setting)
+        denied = db.query(Permission).filter_by(key='cash.manage').one()
+        db.add(UserPermissionOverride(user_id=uid,permission_id=denied.id,is_allowed=False))
+        db.commit()
+        assert 'cash.manage' not in get_user_permission_keys(db,db.get(User,uid))
+    creds = login(client, account['username'], account['temporary_password']).json()
+    assert creds['user']['must_change_password']
+    assert client.get('/api/catalog/items',headers=bearer(creds)).status_code == 428
+    session = change(client,creds,account['temporary_password'],PERSONAL).json()
+    assert 'pos.use' in session['user']['permissions']
+    assert client.put(target,headers=bearer(session),json={'role':'kitchen_barista'}).status_code == 403
+    assert client.put(target,headers=bearer(owner),json={'role':'owner'}).status_code == 422
+    res = client.put(target,headers=bearer(owner),json={'role':'kitchen'})
+    assert res.status_code == 200, res.text
+    with factory() as db:
+        assert db.get(User,uid).role == 'kitchen'
+        assert get_user_permission_keys(db,db.get(User,uid)) == {'kitchen.view','recipes.view'}
+        assert db.query(PosUserStaffLink).filter_by(user_id=uid,staff_identity_id=combined_id).count() == 1
+    assert client.get('/api/auth/me',headers=bearer(session)).status_code == 401
+    assert client.put(target,headers=bearer(owner),json={'role':'kitchen_barista'}).status_code == 200
+    with factory() as db:
+        assert 'pos.use' in get_user_permission_keys(db,db.get(User,uid))
+        assert not db.get(User,uid).must_change_password
+
+
+def test_work_role_settings_requires_owner_and_active_link(synthetic):  # noqa: F811
+    client, factory = synthetic
+    owner = login(client,'test-owner',OWNER).json()
+    identity = add_identity(factory,9)
+    enrolled = client.post(PATH,headers=bearer(owner),json={'staff_identity_id':identity,'role':'staff'}).json()
+    url = '/api/auth/users/' + str(enrolled['id']) + '/work-role'
+    with factory() as db:
+        manager = User(username='synthetic-manager',role='manager',hashed_password=db.query(User).filter_by(username='test-owner').one().hashed_password)
+        db.add(manager); db.flush()
+        permission=db.query(Permission).filter_by(key='users.manage').one()
+        db.add(UserPermissionOverride(user_id=manager.id,permission_id=permission.id,is_allowed=True))
+        db.commit()
+    manager=login(client,'synthetic-manager',OWNER).json()
+    assert client.put(url,headers=bearer(manager),json={'role':'kitchen_barista'}).status_code == 403
+    assert client.put('/api/auth/users/'+str(enrolled['id']),headers=bearer(manager),json={'role':'kitchen_barista'}).status_code == 403
+    with factory() as db:
+        db.get(StaffIdentity,identity).is_active=False
+        db.commit()
+    assert client.put(url,headers=bearer(owner),json={'role':'kitchen_barista'}).status_code == 409

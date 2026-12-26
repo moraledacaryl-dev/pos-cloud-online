@@ -1388,7 +1388,7 @@ export default function PosPage() {
                 )}
               </div>
             </details>
-            {['cafe', 'barista'].includes(user?.role) && canAccess(user, 'kitchen.view') && (
+            {['cafe', 'barista', 'kitchen_barista'].includes(user?.role) && canAccess(user, 'kitchen.view') && (
               <Link href="/kitchen?station=cafe" target="_blank" rel="noopener noreferrer" className="terminal-exit-link"
                 aria-label="Café tickets (opens in a new tab)">Café tickets ↗</Link>
             )}

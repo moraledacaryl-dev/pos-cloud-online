@@ -47,7 +47,7 @@ export default function UsersPage() {
     });
   }, [users, userLinks, q]);
   const primaryRoleId = useMemo(() => roles.find((row) => row.code === form.role)?.id || null, [roles, form.role]);
-  const workspaceRole = ['staff', 'kitchen', 'cafe', 'barista'].includes(form.role);
+  const workspaceRole = ['staff', 'kitchen', 'cafe', 'barista', 'kitchen_barista'].includes(form.role);
   const isKitchenCafeSecondary = (row) => form.role === 'kitchen' && ['cafe', 'barista'].includes(row.code);
   const canSaveUser = !!form.username.trim() && (!!form.id || !!form.password.trim()) && (form.role_ids || []).length > 0;
 
@@ -182,7 +182,7 @@ export default function UsersPage() {
             {selectableStaff.map((x) => <option key={x.id} value={x.id}>{x.employee_code} · {x.display_name}</option>)}
           </select></label>
           <label className="field">Work role<select aria-label="Work role" required value={enrollment.role} onChange={(e) => setEnrollment((v) => ({ ...v, role: e.target.value, breakfast_drinks: false }))}>
-            <option value="">Choose role</option><option value="staff">Staff (login only)</option><option value="kitchen">Kitchen</option><option value="barista">Barista (tickets only)</option>
+            <option value="">Choose role</option><option value="staff">Staff (login only)</option><option value="kitchen">Kitchen</option><option value="barista">Barista</option><option value="kitchen_barista">Kitchen + Barista</option>
           </select></label>
           {enrollment.role === 'kitchen' && <label><input type="checkbox" checked={enrollment.breakfast_drinks} onChange={(e) => setEnrollment((v) => ({ ...v, breakfast_drinks: e.target.checked }))}/> Café breakfast drinks only</label>}
           <label className="field">Temporary password<select aria-label="Temporary password" value={enrollment.credential_delivery} onChange={(e) => setEnrollment((v) => ({ ...v, credential_delivery: e.target.value }))}>
@@ -209,12 +209,12 @@ export default function UsersPage() {
           <label className="field">Username<input required value={form.username} disabled={!!form.id} onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))} /></label>
           <label className="field">Temporary password<input required={!form.id} minLength={12} maxLength={256} autoComplete="new-password" type="password" placeholder={form.id ? 'Leave blank to keep current password' : 'At least 12 characters'} value={form.password} onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))} /></label>
           <label className="field">Full Name<input value={form.full_name} onChange={(e) => setForm((prev) => ({ ...prev, full_name: e.target.value }))} /></label>
-          <label className="field">Primary Role<select value={form.role} onChange={(e) => setForm((prev) => ({ ...prev, role: e.target.value }))}>{['staff', 'owner', 'manager', 'cashier', 'kitchen', 'cafe', 'barista'].map((role) => <option key={role} value={role}>{role === 'staff' ? 'Staff (login only)' : role === 'cafe' ? 'Café' : role === 'barista' ? 'Barista' : role}</option>)}</select></label>
+          <label className="field">Primary Role<select value={form.role} onChange={(e) => { const next = e.target.value; setForm(prev => ({ ...prev, role: next, role_ids: ['staff','kitchen','cafe','barista','kitchen_barista'].includes(next) ? [] : prev.role_ids.filter(id => roles.find(r => r.id === id)?.code !== 'kitchen_barista') })); }}>{['staff', 'owner', 'manager', 'cashier', 'kitchen', 'cafe', 'barista', ...(isOwner ? ['kitchen_barista'] : [])].map((role) => <option key={role} value={role}>{role === 'staff' ? 'Staff (login only)' : role === 'cafe' ? 'Café' : role === 'barista' ? 'Barista' : role === 'kitchen_barista' ? 'Kitchen + Barista' : role}</option>)}</select></label>
           <label className="field">Staff Identity<select value={form.staff_identity_id} onChange={(e) => setForm((prev) => ({ ...prev, staff_identity_id: e.target.value }))}><option value="">Not linked</option>{staffIdentities.map((identity) => { const taken = identity.linked_user_id && identity.linked_user_id !== form.id; return <option key={identity.id} value={identity.id} disabled={taken}>{identity.employee_code} · {identity.display_name}{identity.department ? ` · ${identity.department}` : ''}{!identity.active ? ' · inactive' : ''}{taken ? ' · linked' : ''}</option>; })}</select></label>
           <label className="field">Active<select value={String(!!form.is_active)} onChange={(e) => setForm((prev) => ({ ...prev, is_active: e.target.value === 'true' }))}><option value="true">Active</option><option value="false">Inactive</option></select></label>
           <div style={{ gridColumn: '1 / -1' }}>
             <div className="small muted" style={{ marginBottom: 8 }}>Assigned roles</div>
-            {workspaceRole && <p className="small muted">{form.role === 'staff' ? 'Staff can sign in but have no POS duties.' : 'This primary role uses workspace permissions from Settings.'}{form.role === 'kitchen' ? ' Add Café or Barista for breakfast drink tickets only. This does not allow payments or checkout.' : ''}</p>}
+            {workspaceRole && <p className="small muted">{form.role === 'staff' ? 'Staff can sign in but have no POS duties.' : 'This work role uses workspace permissions from Settings.'}{form.role === 'kitchen' ? ' Add Café or Barista for breakfast drink tickets only. This does not allow payments or checkout.' : ''}</p>}
             <div className="row wrap">{roles.map((row) => <button key={row.id} type="button" className={`stat-chip ${(form.role_ids || []).includes(row.id) ? 'active' : ''}`} aria-pressed={(form.role_ids || []).includes(row.id)} disabled={row.id === primaryRoleId || (workspaceRole && !isKitchenCafeSecondary(row))} title={row.id === primaryRoleId ? 'The primary role is always assigned.' : isKitchenCafeSecondary(row) ? 'Café breakfast drink tickets only' : undefined} onClick={() => toggleRole(row.id)}>{isKitchenCafeSecondary(row) ? `${row.name} · Breakfast drinks only` : row.name}</button>)}</div>
           </div>
           <div className="row wrap"><button className="primary" type="submit" disabled={!canSaveUser}>{form.id ? 'Update User' : 'Save User'}</button>{form.id && <button type="button" className="secondary" onClick={() => setForm(blankForm)}>Cancel Edit</button>}</div>
