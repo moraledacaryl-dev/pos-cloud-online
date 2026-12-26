@@ -44,6 +44,7 @@ DEFAULT_ROLES = [
     ('kitchen', 'Kitchen', 'Kitchen workflow. Workspace access is configurable in Settings.'),
     ('cafe', 'Café', 'Café workflow. Workspace access is configurable in Settings.'),
     ('barista', 'Barista', 'Barista workflow. Workspace access is configurable in Settings.'),
+    ('kitchen_barista', 'Kitchen + Barista', 'Combined Kitchen and Barista duties; follows both workspace settings.'),
 ]
 
 ROLE_PERMISSION_PRESETS = {
@@ -96,6 +97,8 @@ def operational_role_access(db: Session, code: str):
 
 
 def operational_role_permission_keys(db: Session, code: str) -> set[str]:
+    if code == 'kitchen_barista':
+        return operational_role_permission_keys(db, 'kitchen') | operational_role_permission_keys(db, 'barista')
     return {permission for feature, enabled in operational_role_access(db, code).items()
             if enabled for permission in OPERATIONAL_ROLE_FEATURES[feature]}
 
@@ -252,7 +255,7 @@ def list_roles(db: Session, *, active_only: bool = False):
     rows = query.order_by(Role.name.asc()).all()
     result = [_serialize_role(row) for row in rows]
     for role in result:
-        if role['code'] in OPERATIONAL_ROLE_DEFAULTS:
+        if role['code'] in OPERATIONAL_ROLE_DEFAULTS or role['code'] == 'kitchen_barista':
             role['permission_keys'] = sorted(operational_role_permission_keys(db, role['code']))
             role['permission_count'] = len(role['permission_keys'])
     return result
@@ -330,7 +333,7 @@ def assign_role_permissions(db: Session, role_id: int, permission_keys: list[str
     return _serialize_role(role)
 
 
-def assign_user_roles(db: Session, user_id: int, role_ids: list[int]):
+def assign_user_roles(db: Session, user_id: int, role_ids: list[int], *, commit: bool = True):
     user = db.get(User, int(user_id))
     if not user:
         raise ValueError('User not found.')
@@ -343,7 +346,10 @@ def assign_user_roles(db: Session, user_id: int, role_ids: list[int]):
     for role_id in valid_ids:
         if role_id not in current_ids:
             db.add(UserRole(user_id=user.id, role_id=role_id))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
 
 def get_user_roles(db: Session, user_id: int):
@@ -365,7 +371,7 @@ def get_user_permission_keys(db: Session, user: User, *, commit: bool = True) ->
     # Login-only employees never inherit POS privileges from secondary links.
     if primary_role == 'staff':
         return set()
-    if primary_role in OPERATIONAL_ROLE_DEFAULTS:
+    if primary_role in OPERATIONAL_ROLE_DEFAULTS or primary_role == 'kitchen_barista':
         # These primary roles use the owner's explicit workspace settings, not
         # older cumulative sales-role grants. Explicit user denies still apply.
         keys = operational_role_permission_keys(db, primary_role)
@@ -379,6 +385,8 @@ def get_user_permission_keys(db: Session, user: User, *, commit: bool = True) ->
     ).filter(UserRole.user_id == user.id).all()
     for link in role_links:
         if not link.role or not link.role.is_active:
+            continue
+        if link.role.code == 'kitchen_barista':
             continue
         if link.role.code in OPERATIONAL_ROLE_DEFAULTS:
             keys.update(operational_role_permission_keys(db, link.role.code))

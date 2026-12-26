@@ -272,7 +272,7 @@ def list_users(db: Session = Depends(get_db), user: User = Depends(require_permi
 class LinkedStaffEnroll(BaseModel):
     model_config = ConfigDict(extra='forbid')
     staff_identity_id: int = Field(gt=0)
-    role: Literal['staff', 'kitchen', 'barista']
+    role: Literal['staff', 'kitchen', 'barista', 'kitchen_barista']
     breakfast_drinks: bool = False
     credential_delivery: Literal['owner_reset', 'show_once'] = 'owner_reset'
 
@@ -280,7 +280,7 @@ class LinkedStaffEnroll(BaseModel):
 @router.post('/users/enroll-staff')
 def enroll_staff_user(payload: LinkedStaffEnroll, response: Response, db: Session = Depends(get_db),
                       user: User = Depends(require_permissions('users.manage'))):
-    """Atomically enroll one current Staff identity; never grant sales/admin rights."""
+    """Atomically enroll a current Staff identity with the owner's selected operational role."""
     if str(user.role or '').strip().lower() != 'owner':
         raise HTTPException(status_code=403, detail='Only the owner can enroll linked staff.')
     if payload.breakfast_drinks and payload.role != 'kitchen':
@@ -306,10 +306,14 @@ def enroll_staff_user(payload: LinkedStaffEnroll, response: Response, db: Sessio
         ).first():
             raise ValueError('Existing user collision')
         ensure_permissions_seed(db, commit=False)
-        if payload.role in {'kitchen', 'barista'}:
-            access = operational_role_access(db, payload.role)
+        if payload.role == 'kitchen':
+            access = operational_role_access(db, 'kitchen')
             if not access['tickets'] or access['terminal']:
-                raise ValueError('Role must have tickets enabled and checkout disabled')
+                raise ValueError('Kitchen role must have tickets enabled and checkout disabled')
+        if payload.role in {'barista', 'kitchen_barista'} and not operational_role_access(db, 'barista')['tickets']:
+            raise ValueError('Barista tickets must be enabled')
+        if payload.role == 'kitchen_barista' and not operational_role_access(db, 'kitchen')['tickets']:
+            raise ValueError('Kitchen tickets must be enabled')
         if payload.breakfast_drinks and not operational_role_access(db, 'barista')['tickets']:
             raise ValueError('Barista tickets must be enabled')
         role_codes = [payload.role] + (['barista'] if payload.breakfast_drinks else [])
@@ -348,6 +352,8 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user: User =
     if db.query(User).filter(User.username == payload.username).first():
         raise HTTPException(status_code=400, detail='Username already exists')
     role_codes = _role_codes_for_ids(db, payload.role_ids)
+    if ('kitchen_barista' in role_codes or payload.role == 'kitchen_barista') and user.role != 'owner':
+        raise HTTPException(status_code=403, detail='Only the owner can grant combined work roles.')
     _validate_or_403(
         actor_user_id=user.id,
         target_user_id=None,
@@ -393,6 +399,8 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
     data = payload.model_dump(exclude_unset=True)
     changed_fields = set(data.keys())
     role_codes = _role_codes_for_ids(db, payload.role_ids) if payload.role_ids is not None else []
+    if ('kitchen_barista' in role_codes or data.get('role') == 'kitchen_barista' or obj.role == 'kitchen_barista') and user.role != 'owner':
+        raise HTTPException(status_code=403, detail='Only the owner can change combined work roles.')
     _validate_or_403(
         actor_user_id=user.id,
         target_user_id=obj.id,
@@ -443,6 +451,39 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         'role_ids': roles.get('role_ids', []),
         'roles': roles.get('roles', []),
     }
+
+
+class StaffWorkRoleUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    role: Literal['staff', 'kitchen', 'barista', 'kitchen_barista', 'cafe']
+
+
+@router.put('/users/{user_id}/work-role')
+def update_staff_work_role(user_id: int, payload: StaffWorkRoleUpdate, db: Session = Depends(get_db),
+                           user: User = Depends(require_permissions('users.manage'))):
+    if user.role != 'owner':
+        raise HTTPException(status_code=403, detail='Only the owner can assign staff work roles.')
+    obj = db.query(User).filter_by(id=user_id).with_for_update().first()
+    if not obj or obj.id == user.id or not obj.is_active or obj.role not in {'staff','kitchen','barista','kitchen_barista','cafe'} or _target_is_superuser(db, obj):
+        raise HTTPException(status_code=409, detail='Choose an active linked staff account.')
+    identity = db.query(StaffIdentity).join(PosUserStaffLink, PosUserStaffLink.staff_identity_id == StaffIdentity.id).filter(
+        PosUserStaffLink.user_id == obj.id, StaffIdentity.is_active.is_(True)).first()
+    if not identity:
+        raise HTTPException(status_code=409, detail='Choose an active linked staff account.')
+    # Role settings are authoritative; the combined role never grants owner/admin.
+    ensure_permissions_seed(db, commit=False)
+    role = db.query(Role).filter_by(code=payload.role, is_active=True).first()
+    if not role:
+        raise HTTPException(status_code=409, detail='Work role unavailable.')
+    if obj.role == payload.role:
+        return {'id': obj.id, 'role': obj.role, 'updated': False}
+    obj.role = payload.role
+    assign_user_roles(db, obj.id, [role.id], commit=False)
+    revoke_all_sessions(db, obj, reason='staff_work_role_changed', commit=False)
+    _security_audit(db, action='security.user_updated', actor=user, target=obj,
+                    details=safe_user_security_audit_details(changed_fields={'role','role_ids'}, role_ids=[role.id]), commit=False)
+    db.commit()
+    return {'id': obj.id, 'role': obj.role, 'updated': True}
 
 
 @router.get('/roles')

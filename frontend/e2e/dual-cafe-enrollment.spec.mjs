@@ -90,3 +90,41 @@ test('login-only staff sees account page and no POS checkout', async ({ page }) 
   await page.goto('/pos');
   await expect(page.getByRole('heading',{name:'Access Restricted'})).toBeVisible();
 });
+
+test('owner edits a linked employee work role from Settings without changing role-wide access', async ({ page }) => {
+  const writes = [];
+  let role = 'kitchen';
+  const links = [{user_id: 28, staff_identity_id: 18, staff_identity: { id: 18, display_name: 'Fictional Worker', active: true }}];
+  const profiles = {kitchen:{tickets:true,terminal:false,recipes:true},barista:{tickets:true,terminal:true,recipes:true},cafe:{tickets:true,terminal:true,recipes:true}};
+  await page.route('**/api/**', async route => {
+    const {pathname} = new URL(route.request().url());
+    if (pathname === '/api/auth/users/28/work-role' && route.request().method() === 'PUT') {
+      writes.push(route.request().postDataJSON()); role = writes.at(-1).role;
+      return route.fulfill({ json: {id:28,role,updated:true} });
+    }
+    if (route.request().method() !== 'GET') return route.fulfill({status:403,json:{}});
+    return route.fulfill({json: {
+      '/api/auth/me': {id:1,username:'fictional-owner',role:'owner',permissions:['*']},
+      '/api/auth/users': [{id:28,role,is_active:true,username:'synth-28'},{id:1,role:'owner',is_active:true}],
+      '/api/integrations/staff/user-links': links,
+      '/api/system-settings': {accounting_sync:{},ui_preferences:{},receipt_profile:{}},
+      '/api/system-settings/role-access': {roles:profiles,can_edit:true},
+      '/api/sync/status': {database:{ok:true},accounting_api:{ok:true}},
+    }[pathname] ?? []});
+  });
+  await page.goto('/settings');
+  const section = page.locator('section').filter({has:page.getByRole('heading',{name:'Staff work roles',exact:true})});
+  await expect(section.getByRole('heading',{name:'Staff work roles'})).toBeVisible();
+  await section.getByLabel('Employee').selectOption('28');
+  await expect(section.getByLabel('Work role')).toHaveValue('kitchen');
+  const save = section.getByRole('button',{name:'Save staff work role'});
+  await expect(save).toBeDisabled();
+  await section.getByLabel('Work role').selectOption('kitchen_barista');
+  await save.click();
+  await expect(section.getByText('Work role saved. Staff may need to sign in again.')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await section.getByLabel('Work role').selectOption('barista');
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(writes).toEqual([{role:'kitchen_barista'},{role:'barista'}]);
+});

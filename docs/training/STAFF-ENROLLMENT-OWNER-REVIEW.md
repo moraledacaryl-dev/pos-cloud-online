@@ -4,7 +4,7 @@ This is a review guide for the owner, using fictional staff identities only. Do 
 
 ## AUTH-OWNER-01 · Create a linked login
 
-**Watch:** Open **Users → Create linked staff login**. Choose a current Staff identity that has no POS login. Choose the person's actual work role. Do not give people checkout access just to let them sign in. **Staff (login only)** can sign in but has no POS duties. **Kitchen** has kitchen and recipe access if the owner has enabled those features. **Barista (tickets only)** requires Barista tickets enabled and checkout disabled. For a cook who also prepares café breakfast drinks, select Kitchen and tick **Café breakfast drinks only**. This does not add checkout or payment access.
+**Watch:** Open **Users → Create linked staff login**. Choose a current Staff identity that has no POS login. Choose the person's actual work role. Do not give people checkout access just to let them sign in. **Staff (login only)** can sign in but has no POS duties. **Kitchen** has kitchen and recipe access if the owner has enabled those features. **Barista** uses the Barista settings, including POS and payments when the POS terminal is on. Choose **Kitchen + Barista** for staff who work in both areas. A separate optional **Café breakfast drinks only** checkbox remains available for cooks who do not work as cashiers; it does not add payment access.
 
 **Practice:** Choose a fictional active unlinked identity, choose Staff (login only), and select **Set at onboarding**. Confirm the linked account exists and the staff member must change their password on first sign-in. If the identity is already linked, do not create it again. If the app cannot confirm creation, check Users before retrying. No real account is created in training.
 
@@ -13,6 +13,8 @@ This is a review guide for the owner, using fictional staff identities only. Do 
 ## AUTH-OWNER-02 · Give access safely
 
 **Watch:** For accounts made with Set at onboarding, open the existing user's **Edit** and set their temporary password privately when they are ready to start. The generated initial password is not shown in this mode. If you choose **Generate and reveal now** yourself, reveal or copy the temporary password once and give it privately to that one employee. Never enter it in a group chat, presentation or training app. The employee must choose their own password after signing in. If the temporary password is lost, reset the existing account, not create another.
+
+**Settings:** Open **Settings → Staff work roles**, select the employee, choose the new role, and save. Each employee keeps one login. Changes follow both Kitchen and Barista workspace access settings when combined. A changed role signs the employee out so they can sign in with the current access.
 
 **Question:** An employee forgot their temporary password. What do you do? **Reset the existing account's temporary password.** Incorrect: Create a second login; share the owner's password.
 
@@ -24,6 +26,6 @@ This is a review guide for the owner, using fictional staff identities only. Do 
 
 ## Owner-only recapture checklist
 - Verify the actual released UI against fictional active/non-active, linked/unlinked users and explicit duties.
-- Check no duplicated logins, no checkout for login-only or designated dual Kitchen/Café staff, and first-login password change.
+- Check no duplicated logins, no checkout for login-only or breakfast-only secondary links, correct checkout for explicitly assigned Kitchen + Barista and Barista when enabled, and first-login password change.
 - Check existing Kitchen/Café staff can perform their assigned work, not another person's job merely by choosing a station filter.
 - Record only fictional sample data; plain English, tablet landscape, existing voice/tempo. Questions follow the video; obtain owner approval for new narration, actual UI recording and practice before staff distribution.

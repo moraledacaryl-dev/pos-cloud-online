@@ -45,7 +45,7 @@ export default function OperationalRoleAccess() {
 
   return <section className="section" aria-labelledby="operational-role-heading">
     <h2 id="operational-role-heading">Role access</h2>
-    <p className="muted">Choose what each team can open. Changes apply to everyone with that primary role, not to other roles or individual assignments.</p>
+    <p className="muted">Choose what each team can open. Changes apply to staff with that work role. Kitchen + Barista follows both Kitchen and Barista settings.</p>
     {!canEdit && saved && <p className="small muted">Only an owner or administrator can edit these settings.</p>}
     {notice && <p role="status" className="notice-text">{notice}</p>}
     {error && <p role="alert" className="error-text">{error}</p>}
