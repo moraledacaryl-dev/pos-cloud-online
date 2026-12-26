@@ -9,8 +9,8 @@ from app.api.catalog import router as catalog_router
 from app.api.customer_display import router as customer_display_router
 from app.api.dashboard import router as dashboard_router
 from app.api.kitchen import router as kitchen_router
-from app.api.reception_summary import router as reception_summary_router
 from app.api.orders import router as orders_router
+from app.api.reception_summary import router as reception_summary_router
 from app.api.recipes import router as recipes_router
 from app.api.registers import router as registers_router
 from app.api.reports import router as reports_router
