@@ -1,7 +1,7 @@
 """Counts-only, local service projection for the Reception Command Center."""
 import hmac
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from app.core.settings import looks_like_placeholder_secret, settings
 from app.db.database import get_db
 from app.models.entities import BreakfastDrinkTask, PosOrder
 from app.services import breakfast_preparation
+from app.services.breakfast_orders import BreakfastUnavailable, call as breakfast_call
 from app.services.pos_service import list_kitchen_lines, today_iso
 
 router = APIRouter()
@@ -118,3 +119,50 @@ def operations_summary(
         'stations': station_counts,
         'breakfast_drinks': drinks,
     }
+
+
+def _planned_slots(service_date: str) -> dict:
+    """Only canonical eligible, unreserved planned slots, not all breakfasts."""
+    try:
+        rows = breakfast_call("plans/" + service_date)
+        if not isinstance(rows, list) or len(rows) > 10000:
+            raise ValueError
+        seen = set()
+        counts = {choice: 0 for choice in breakfast_preparation.DRINKS}
+        for row in rows:
+            ident = row["id"]
+            if (type(ident) is not int or ident < 1 or ident in seen
+                    or row.get("status") != "planned"
+                    or type(row.get("guest_slot")) is not int or not 1 <= row["guest_slot"] <= 100
+                    or type(row.get("catalog_item_id")) is not int or row["catalog_item_id"] < 1
+                    or not isinstance(row.get("meal_name"), str) or not row["meal_name"].strip()
+                    or row.get("drink_choice") not in counts):
+                raise ValueError
+            seen.add(ident)
+            counts[row["drink_choice"]] += 1
+        return {"state": "available", "service_date": service_date,
+                "pending_planned_slots": len(rows), "drink_choices": counts}
+    except (ValueError, TypeError, KeyError, AttributeError, BreakfastUnavailable):
+        return {"state": "unavailable", "service_date": service_date}
+
+
+@router.get('/operations-breakfast-plans')
+def operations_breakfast_plans(response: Response, _authorized: None = Depends(require_reception_summary)):
+    """Read-only actual pending choices today and tomorrow; no guest/price data."""
+    business_date = today_iso()
+    tomorrow = (date.fromisoformat(business_date) + timedelta(days=1)).isoformat()
+    source_dates = (business_date, tomorrow)
+    if os.getenv("POS_RECEPTION_BREAKFAST_PLANS_ENABLED", "").lower() != "true" or not breakfast_preparation.enabled():
+        days = [{"state": "disabled", "service_date": day} for day in source_dates]
+    else:
+        try:
+            breakfast_preparation.station()
+        except ValueError:
+            days = [{"state": "unavailable", "service_date": day} for day in source_dates]
+        else:
+            days = [_planned_slots(day) for day in source_dates]
+    if today_iso() != business_date:
+        raise HTTPException(503, "Reception summary unavailable.")
+    response.headers["Cache-Control"] = "no-store"
+    return {"business_date": business_date, "observed_at": datetime.now(UTC).isoformat(),
+            "scope": "eligible_unreserved_planned_slots_only", "days": days}
