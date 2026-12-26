@@ -10,7 +10,8 @@ from app.core.settings import looks_like_placeholder_secret, settings
 from app.db.database import get_db
 from app.models.entities import BreakfastDrinkTask, PosOrder
 from app.services import breakfast_preparation
-from app.services.breakfast_orders import BreakfastUnavailable, call as breakfast_call
+from app.services.breakfast_orders import BreakfastUnavailable
+from app.services.breakfast_orders import call as breakfast_call
 from app.services.pos_service import list_kitchen_lines, today_iso
 
 router = APIRouter()
