@@ -1,0 +1,7 @@
+# Reception KDS summary (candidate; default disabled)
+
+GET /api/kitchen/operations-summary (direct loopback only). Receiver server must present X-POS-Reception-Key; no browser exposure, shared owner token, or reuse of another integration key. POS_RECEPTION_SUMMARY_ENABLED=true plus a distinct random POS_RECEPTION_SUMMARY_KEY (32+ characters, protected environment only). Do not configure at production until review and end-to-end authorization checks.
+
+Only counts: active orders per station (one order can appear in multiple stations), active line counts by queued/acknowledged/in_progress/ready, unclassified status, source observed_at and business_date. Uses the existing KDS read semantics including refunds/voids and unfinished lines from prior business dates. Breakfast preparation drink tasks are separate counts for current business date and configured station. Disabled/unconfigured drinks have no count. Source observation time is not a worker heartbeat, plan count, booking allowance, or guaranteed snapshot across all systems.
+
+All route reads are non-mutating; no access to order identifiers, guest identity, staff identity, payment, prices, notes, recipe details, or write endpoints. An unavailable response must stay unavailable in Operations. Verify actual server relationship, station mappings, role-scoped Operations panel, protected keys, real source freshness and fictional tests before enablement. Protected release and live deployment remain separate.

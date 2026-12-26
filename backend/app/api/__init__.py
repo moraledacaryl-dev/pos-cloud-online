@@ -9,6 +9,7 @@ from app.api.catalog import router as catalog_router
 from app.api.customer_display import router as customer_display_router
 from app.api.dashboard import router as dashboard_router
 from app.api.kitchen import router as kitchen_router
+from app.api.reception_summary import router as reception_summary_router
 from app.api.orders import router as orders_router
 from app.api.recipes import router as recipes_router
 from app.api.registers import router as registers_router
@@ -34,6 +35,7 @@ api_router.include_router(reports_router, prefix='/reports', tags=['reports'])
 api_router.include_router(room_charges_router, prefix='/room-charges', tags=['room-charges'])
 api_router.include_router(cash_router, prefix='/cash-movements', tags=['cash-movements'])
 api_router.include_router(kitchen_router, prefix='/kitchen', tags=['kitchen'])
+api_router.include_router(reception_summary_router, prefix='/kitchen', tags=['reception-summary'])
 api_router.include_router(staff_integrations_router, prefix='/integrations/staff', tags=['staff-integration'])
 api_router.include_router(sync_router, prefix='/sync', tags=['sync'])
 api_router.include_router(system_settings_router, prefix='/system-settings', tags=['system-settings'])
