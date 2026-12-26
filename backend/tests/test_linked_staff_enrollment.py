@@ -130,7 +130,7 @@ def test_only_owner_may_enroll_and_kitchen_dual_has_no_cashier(synthetic):  # no
         assert codes == {'kitchen','barista'}
 
 
-def test_full_combined_and_barista_with_owner_settings_and_role_edit(synthetic):
+def test_full_combined_and_barista_with_owner_settings_and_role_edit(synthetic):  # noqa: F811
     client, factory = synthetic
     owner = login(client, 'test-owner', OWNER).json()
     combined_id = add_identity(factory, 7)
@@ -176,7 +176,7 @@ def test_full_combined_and_barista_with_owner_settings_and_role_edit(synthetic):
         assert not db.get(User,uid).must_change_password
 
 
-def test_work_role_settings_requires_owner_and_active_link(synthetic):
+def test_work_role_settings_requires_owner_and_active_link(synthetic):  # noqa: F811
     client, factory = synthetic
     owner = login(client,'test-owner',OWNER).json()
     identity = add_identity(factory,9)

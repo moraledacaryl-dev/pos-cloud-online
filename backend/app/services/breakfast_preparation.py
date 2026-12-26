@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from app.models.entities import BreakfastDrinkTask, CatalogItem, PosOrder, PosOrderLine
 from app.services.order_pricing_domain import is_breakfast_catalog_item
-from app.services.permission_service import has_kitchen_breakfast_cafe_access, operational_role_access, get_user_permission_keys
+from app.services.permission_service import get_user_permission_keys, has_kitchen_breakfast_cafe_access, operational_role_access
 from app.services.pos_service import today_iso
 
 DRINKS={'brewed_coffee':'Brewed coffee','sikwate':'Sikwate'}

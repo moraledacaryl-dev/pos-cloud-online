@@ -49,7 +49,7 @@
     "backend/app/services/audit_service.py": "153124bad47ab20eb63dcfbf6f1a60c94ccda570d36f4f1bbb6c11a9e9287f55",
     "backend/app/services/auth_service.py": "59c171552806cd9fb9e9929537dd99c71cb8e555befa3734e2cb641bcf95eef3",
     "backend/app/services/breakfast_orders.py": "d4bd2f2055406007f17835d3a90fb09319e7b4ac1220a31add550b376954bd0a",
-    "backend/app/services/breakfast_preparation.py": "0a56e756383487a7594c927ae5518b6057bfba1aebef409a7279d81e5d206c55",
+    "backend/app/services/breakfast_preparation.py": "d75882495e0080fbf417aad96d3de6dbb5e0e1208330427d4f62a1e5bee877d6",
     "backend/app/services/browser_auth.py": "45a369e2f330bbc6a16fa0ab27a10442233787290132ae0a39dd6f72b815ef37",
     "backend/app/services/catalog_policy.py": "684a320d2cefc0bec539ce5418ab98760a16d453f720a1e495970233b0feb076",
     "backend/app/services/customer_display_security.py": "d640941fadade2e3332fe1bb0fb701d02b6ae75d1760917929fe0bd7730ac9db",
