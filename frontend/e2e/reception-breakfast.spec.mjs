@@ -28,7 +28,7 @@ test('Reception sends only saved included breakfast plans and recovers the same 
   await page.getByLabel('Room', { exact: true }).selectOption('7');
   await page.getByRole('checkbox', { name: 'Select guest 1' }).check();
   await page.getByRole('button', { name: 'Send selected breakfasts' }).click();
-  await expect(page.getByRole('alert')).toContainText('Retry the original request');
+  await expect(page.locator('.error-text[role="alert"]')).toContainText('Retry the original request');
   await page.reload();
   await page.getByRole('button', { name: 'Retry original order' }).click();
   await expect(page.getByText('Order sent · FIXTURE-BF', { exact: true })).toBeVisible();
