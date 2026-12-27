@@ -182,6 +182,8 @@ def order_projection(snapshot,db):
                      for line in snapshot.get('lines',[])]
     result['payment_breakdown']=[{key:payment.get(key) for key in ('tender_type','amount_applied','amount_received','change_given','reference_no','settlement_state')}
                                  for payment in snapshot.get('payment_breakdown',[])]
+    session=db.get(RegisterSession,snapshot.get('register_session_id'))
+    result['after_hours_shift']=session.shift_name if session else None
     if snapshot.get('status')=='paid':
         result['receipt_profile']=public_receipt_profile(setting_json(db,'receipt_profile',default={}))
     return result
