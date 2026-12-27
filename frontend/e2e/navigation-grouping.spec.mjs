@@ -56,6 +56,32 @@ for (const [role, width, height, initialRoute, expected, active] of [
     for (const groupName of Object.keys(ownerLinks).filter(name => !Object.hasOwn(expected, name))) {
       await expect(nav.getByRole('group', { name: groupName, exact: true })).toHaveCount(0);
     }
+    if (width <= 1000) {
+      // Check the visible mobile drawer itself. A generic page Axe pass
+      // can miss text inside a drawer that starts closed.
+      const drawer = page.locator('.sidebar.mobile-open');
+      await expect(drawer).toBeVisible();
+      const contrast = await drawer.evaluate((menu) => {
+        const lum = color => {
+          const channels = color.match(/[0-9.]+/g).slice(0, 3).map(Number).map(value => {
+            const srgb = value / 255;
+            return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+        };
+        const bg = getComputedStyle(menu).backgroundColor;
+        const againstDarkestAndLightest = foreground => Math.min(...[bg, 'rgb(37, 40, 61)'].map(background => {
+          const a = lum(foreground), b = lum(background);
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        }));
+        return {
+          bg,
+          labels: [...menu.querySelectorAll('.nav-group-label, nav a:not(.active), .brand h2, .sidebar-user-copy strong')].map(el => againstDarkestAndLightest(getComputedStyle(el).color)),
+        };
+      });
+      expect(contrast.bg).toBe('rgb(29, 32, 50)');
+      expect(Math.min(...contrast.labels)).toBeGreaterThanOrEqual(4.5);
+    }
     await page.screenshot({ path: testInfo.outputPath(`pos-nav-${role}-${width}.png`), animations: 'disabled' });
     if (role === 'owner') {
       await page.getByRole('button', { name: 'Collapse sidebar' }).click();
