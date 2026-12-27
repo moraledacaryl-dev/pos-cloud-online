@@ -5,6 +5,7 @@ import { fetchAccountingHealth, getSystemSettings, seedDefaults, updateSystemSet
 import ActionModal from '../../components/ActionModal';
 import OperationalRoleAccess from '../../components/OperationalRoleAccess';
 import StaffWorkRoles from '../../components/StaffWorkRoles';
+import AfterHoursSettings from '../../components/AfterHoursSettings';
 
 const PATH_FIELDS = [
   ['integration_token_path', 'Integration Token Path', '/auth/integration/token'],
@@ -144,6 +145,7 @@ export default function SettingsPage() {
 
       <OperationalRoleAccess />
       <StaffWorkRoles />
+      <AfterHoursSettings />
 
       <section className="section">
         <h2>Accounting Sync</h2>
