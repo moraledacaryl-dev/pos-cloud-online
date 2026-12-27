@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { todayISO } from '../lib/posWorkspace.mjs';
+import { ROLE_PERMISSION_FALLBACKS } from '../lib/permissions.js';
 
 const catalog = [
   ['Chicken Inasal', 'Mains', 245], ['Pork Mushroom Steak', 'Mains', 265],
@@ -7,20 +8,27 @@ const catalog = [
   ['Garden Lemonade', 'Drinks', 125], ['Iced Café Latte', 'Coffee', 145],
   ['Banana French Toast', 'Breakfast', 175], ['Fudgy Brownie', 'Dessert', 85],
   ['Pork Sisig', 'Mains', 235], ['Classic Pancakes', 'Breakfast', 159],
+  ['Family sharing platter with grilled vegetables and house-made calamansi dressing', 'Mains', 12500],
 ].map(([name, category, price], index) => ({
   id: 71 + index, external_sku_id: `TEST-${index}`, menu_item_name: name,
   display_name: name, sku_code: `TEST-${index}`, category_name: category,
   price, is_active: true, is_available: true,
 }));
 
-for (const [name, width, height, compact] of [
-  ['phone', 390, 844, true],
-  ['iPad portrait', 768, 1024, true],
-  ['iPad landscape', 1024, 768, false],
+for (const [name, width, height, compact, role] of [
+  ['phone', 390, 844, true, 'cashier'],
+  ['iPad portrait', 768, 1024, true, 'kitchen_barista'],
+  ['iPad landscape', 1024, 768, false, 'barista'],
+  ['desktop at 125% effective viewport', 1536, 864, false, 'owner'],
 ]) {
-  test(`POS order entry on ${name}: one checkout and no overflow`, async ({ page }) => {
+  test(`POS order entry on ${name} as ${role}: one checkout and no overflow`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const mutations = [];
+    // The combined work role has no permissive fallback: model an enabled,
+    // explicit server grant combining Kitchen and Barista access for this fixture.
+    const permissions = role === 'kitchen_barista'
+      ? [...new Set([...ROLE_PERMISSION_FALLBACKS.kitchen, ...ROLE_PERMISSION_FALLBACKS.barista])]
+      : ROLE_PERMISSION_FALLBACKS[role];
     await page.route('**/api/**', async (route) => {
       const method = route.request().method();
       const url = new URL(route.request().url());
@@ -35,12 +43,12 @@ for (const [name, width, height, compact] of [
         return;
       }
       const replies = {
-        '/api/auth/me': { id: 1, username: 'tablet-test', role: 'owner', full_name: 'Tablet Test' },
+        '/api/auth/me': { id: 1, username: 'tablet-test', role, permissions, full_name: 'Tablet Test' },
         '/api/catalog/items': catalog,
         '/api/registers': [{ id: 1, name: 'Training register', code: 'TEST', default_order_type: 'dine_in' }],
         '/api/register-sessions': [{
-          id: 1, register_id: 1, register_name: 'Training register',
-          session_code: 'TEST-SHIFT', business_date: todayISO(), status: 'open',
+          id: 1, register_id: 1, register_name: 'Training register with a deliberately long label',
+          session_code: 'TEST-SHIFT-2026-12-27-LONG-CODE', business_date: todayISO(), status: 'open',
         }],
         '/api/system-settings/table-layout': {},
         '/api/system-settings/receipt-profile': {},
@@ -55,6 +63,14 @@ for (const [name, width, height, compact] of [
     const cart = page.locator('#order-cart-panel');
     const review = page.getByRole('button', { name: /^Review order/ });
     await expect(catalogPanel).toBeVisible();
+    const terminalStatus = page.getByRole('group', { name: 'Terminal status' });
+    await expect(terminalStatus).toBeVisible();
+    await expect(terminalStatus).toContainText('Training register with a deliberately long label');
+    await expect(terminalStatus).toContainText('TEST-SHIFT-2026-12-27-LONG-CODE');
+    await expect(terminalStatus.getByText('Online', { exact: true })).toBeVisible();
+    const statusBox = await terminalStatus.boundingBox();
+    expect(statusBox.x).toBeGreaterThanOrEqual(0);
+    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(width);
     const dishTitles = await catalogPanel.locator('.item-card-body > strong').evaluateAll(
       (titles) => titles.map((title) => ({
         fullHeight: title.scrollHeight,
@@ -90,6 +106,11 @@ for (const [name, width, height, compact] of [
       await expect(review).toHaveText(/3 items.*₱595\.00/);
       await review.click();
     }
+    const tools = page.locator('.order-more-menu summary');
+    await tools.click();
+    await expect(page.getByRole('button', { name: 'Assign / Change Table' })).toBeVisible();
+    await tools.click();
+    await expect(terminalStatus).toBeVisible();
     await cart.getByRole('button', { name: 'Hold order' }).click();
     const assignment = page.getByRole('dialog', { name: 'Assign table' });
     await expect(assignment).toBeVisible();

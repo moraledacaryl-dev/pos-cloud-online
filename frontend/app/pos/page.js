@@ -1459,11 +1459,6 @@ export default function PosPage() {
               <details className="pos-tools-menu order-more-menu">
                 <summary>Order tools</summary>
                 <div className="pos-tools-panel">
-                  <div className="cashier-terminal-state" aria-label="Terminal status">
-                    <strong>{currentSession?.session_code || 'No session'}</strong>
-                    <span>{terminalHealthSummary.label}</span>
-                    {!!offlineDrafts.length && <span>{offlineDrafts.length} local drafts</span>}
-                  </div>
                   <button type="button" className="secondary" onClick={() => currentOrderId ? setTableAction({ open: true, mode: 'occupied', table: { area: activeArea, code: tableLabel }, order: { id: currentOrderId, guest_name: guestName, seat_count: seatCount }, groupName: '', pax: seatCount, targetTable: '' }) : setNotice('Save or hold the order once before transferring it.')}>Transfer Order</button>
                   <button type="button" className="secondary" onClick={openAssignTablePrompt}>Assign / Change Table</button>
                   <button type="button" className="secondary" onClick={() => setNotice('Choose the target order from Spaces, then use Merge from its action sheet.')}>Merge Orders</button>
@@ -1476,9 +1471,18 @@ export default function PosPage() {
                 </div>
               </details>
             </div>
+            <div className="cashier-terminal-state cashier-context-strip" role="group" aria-label="Terminal status">
+              <span className="cashier-session-context">
+                <strong>{currentSession?.register_name || 'Register'}</strong>
+                <span>{currentSession?.session_code || 'No session'}</span>
+              </span>
+              <span className={`badge ${browserOnline ? 'success' : 'warn'}`}>{browserOnline ? 'Online' : 'Offline draft mode'}</span>
+              {browserOnline && <span className={`badge ${terminalHealthSummary.tone}`}>{terminalHealthSummary.label}</span>}
+              {!!offlineDrafts.length && <span className="badge warn">{offlineDrafts.length} local drafts</span>}
+            </div>
           </header>
           {error && !paymentOpen ? <div className="cashier-feedback cashier-error" role="alert">{error}</div> : null}
-          {!error && notice ? <div className="cashier-feedback" role="status">{notice}</div> : null}
+          {!error && notice ? <div className="cashier-feedback cashier-notice" role="status">{notice}</div> : null}
           {!error && !notice && browserOnline && terminalHealthSummary.tone !== 'success' && <div className="cashier-feedback cashier-warning" role="status">
             <strong>{terminalHealthSummary.label}.</strong> {terminalHealthSummary.detail}
           </div>}
