@@ -273,3 +273,90 @@ def test_actual_included_drink_tasks_are_non_sale_and_idempotent(setup,monkeypat
     assert prep.transition(db,tasks[0]['id'],'ready',cafe)=={'status':'ready'}
     assert prep.transition(db,tasks[0]['id'],'served',cafe)=={'status':'served'}
     assert db.query(PosOrderLine).count()==3 and db.query(PosOrderPayment).count()==0
+
+
+def test_named_reception_saves_only_included_plans_and_replays(setup, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+
+    from app.api import reception_breakfast
+    from app.models.entities import AuditLog, BreakfastDrinkTask, User
+    from app.models.staff_identity import PosUserStaffLink, StaffIdentity
+
+    db, sid, meal, extra = setup
+    session = db.get(RegisterSession, sid)
+    session.shift_name = 'Fixture breakfast shift'
+    actor = User(username='fictional-reception', role='staff', hashed_password='fixture-only', is_active=True)
+    identity = StaffIdentity(source_staff_id=600, employee_code='FIX-REC', display_name='Fixture Reception', is_active=True)
+    db.add_all([actor, identity])
+    db.flush()
+    db.add(PosUserStaffLink(user_id=actor.id, staff_identity_id=identity.id))
+    db.commit()
+    named = SimpleNamespace(id=actor.id, role='staff', is_active=True, must_change_password=False)
+    monkeypatch.delenv('POS_RECEPTION_BREAKFAST_ENABLED', raising=False)
+    with pytest.raises(HTTPException) as denied:
+        reception_breakfast.read_plans(db, named)
+    assert denied.value.status_code == 403
+    monkeypatch.setenv('POS_RECEPTION_BREAKFAST_ENABLED', 'true')
+    monkeypatch.setenv('POS_RECEPTION_BREAKFAST_USER_IDS', json.dumps([actor.id]))
+    monkeypatch.setenv('POS_RECEPTION_BREAKFAST_REGISTER_ID', str(session.register_id))
+    monkeypatch.setenv('POS_BREAKFAST_PRESELECTION_ENABLED', 'true')
+    monkeypatch.setenv('POS_BREAKFAST_DRINK_STATION', 'cafe')
+
+    reservations = {}
+    def fake_gateway(path, body=None):
+        if path.startswith('allowances/'):
+            return [{'confirmed': True, 'service_date': today_iso(), 'booking_id': 7,
+                     'room_name': 'Fixture Room', 'included_count': 1, 'additional_price': '200',
+                     'guest_name': 'Not returned', 'plans': [
+                         {'guest_slot': 1, 'revision': 2, 'catalog_item_id': meal, 'meal_name': 'Fixture pancake',
+                          'drink_choice': 'sikwate', 'note': 'Fixture note',
+                          'status': 'reserved' if reservations else 'planned'},
+                         {'guest_slot': 2, 'revision': 1, 'catalog_item_id': extra, 'meal_name': 'Additional',
+                          'drink_choice': 'sikwate', 'note': '', 'status': 'planned'}]}]
+        request_id = body['client_request_id']
+        if request_id in reservations:
+            assert reservations[request_id] == body
+        elif reservations:
+            raise ValueError('Slot already reserved')
+        else:
+            reservations[request_id] = body
+        return gateway(path, body)
+
+    monkeypatch.setattr(reception_breakfast, 'call', fake_gateway)
+    listing = reception_breakfast.read_plans(db, named)
+    assert listing['rooms'] == [{'booking_id': 7, 'room_name': 'Fixture Room', 'plans': [
+        {'guest_slot': 1, 'revision': 2, 'meal_name': 'Fixture pancake',
+         'drink_choice': 'sikwate', 'status': 'planned'}]}]
+    raw = {'client_request_id': str(uuid.uuid4()), 'booking_id': 7, 'service_date': today_iso(),
+           'choices': [{'guest_slot': 1, 'revision': 2}]}
+    with pytest.raises(ValidationError):
+        reception_breakfast.SendPlans.model_validate({**raw, 'register_session_id': sid})
+    with pytest.raises(ValidationError):
+        reception_breakfast.SendPlans.model_validate({**raw, 'choices': [{'guest_slot': 1, 'revision': 2, 'price': 5}]})
+    for invalid in ({**raw, 'choices': [{'guest_slot': 2, 'revision': 1}]},
+                    {**raw, 'choices': [{'guest_slot': 1, 'revision': 1}]}):
+        with pytest.raises(HTTPException) as stale:
+            reception_breakfast.send_plans(reception_breakfast.SendPlans.model_validate(invalid), db, named)
+        assert stale.value.status_code == 409
+    assert not reservations
+    payload = reception_breakfast.SendPlans.model_validate(raw)
+    result = reception_breakfast.send_plans(payload, db, named)
+    assert result['status'] == 'sent'
+    order = db.query(PosOrder).one()
+    assert order.cashier_user_id == actor.id and order.total_amount == 0
+    assert db.query(BreakfastDrinkTask).count() == 1
+    assert db.query(AuditLog).filter_by(action='order.created', actor_user_id=actor.id).count() == 1
+    assert db.query(PosOrderPayment).count() == db.query(CashMovement).count() == db.query(RoomChargePosting).count() == 0
+    assert reception_breakfast.send_plans(payload, db, named) == result
+    assert db.query(PosOrder).count() == 1
+    assert db.query(SyncOutboxEvent).filter_by(event_type='inventory.sale_completed').count() == 1
+    with pytest.raises(HTTPException):
+        reception_breakfast.send_plans(reception_breakfast.SendPlans.model_validate({**raw, 'client_request_id': str(uuid.uuid4())}), db, named)
+    assert db.query(PosOrder).count() == 1
+    named.id = 999
+    with pytest.raises(HTTPException) as denied:
+        reception_breakfast.read_plans(db, named)
+    assert denied.value.status_code == 403
