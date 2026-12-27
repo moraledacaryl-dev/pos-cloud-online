@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from app.services.after_hours_policy import AfterHoursPolicy, SaleRequest, SalePayment
+from app.services.after_hours_policy import AfterHoursPolicy, SalePayment, SaleRequest
 
 
 class AfterHoursContractTests(unittest.TestCase):
