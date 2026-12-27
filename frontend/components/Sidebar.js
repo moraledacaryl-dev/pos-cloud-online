@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { forwardRef, useEffect, useMemo, useState } from 'react';
 import { useCurrentUser } from '../lib/useCurrentUser';
-import { visibleRouteGroups } from '../lib/routes';
+import { activeNavigationHref, visibleRouteGroups } from '../lib/routes';
 
 const SIDEBAR_KEY = 'pos_sidebar_collapsed_v1';
 const connectedApps = [
@@ -17,6 +17,7 @@ const NAV_ICON_PATHS = {
   '/dashboard': ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z'],
   '/pos': ['M4 5h16v12H4z', 'M8 21h8', 'M12 17v4', 'M8 9h8', 'M8 13h5'],
   '/kitchen': ['M4 15h16', 'M6 15a6 6 0 0 1 12 0', 'M12 6V4', 'M9 4h6'],
+  '/breakfast': ['M4 8h11v6a5.5 5.5 0 0 1-11 0V8z', 'M15 9h3a3 3 0 0 1 0 6h-3', 'M3 21h18', 'M8 3v2', 'M12 3v2'],
   '/customer-display': ['M3 5h18v12H3z', 'M8 21h8', 'M12 17v4'],
   '/orders': ['M7 4h10', 'M9 2h6v4H9z', 'M6 4h12v17H6z', 'M9 10h6', 'M9 14h6'],
   '/registers': ['M4 8h16v12H4z', 'M7 4h10v4H7z', 'M7 12h4', 'M15 12h2', 'M7 16h10'],
@@ -55,6 +56,7 @@ function collapsedLabel(label) {
 
 const Sidebar = forwardRef(function Sidebar({ mobileOpen = false, onNavigate, onClose }, ref) {
   const pathname = usePathname();
+  const activeHref = activeNavigationHref(pathname);
   const [collapsed, setCollapsed] = useState(false);
   const { user } = useCurrentUser();
 
@@ -88,16 +90,17 @@ const Sidebar = forwardRef(function Sidebar({ mobileOpen = false, onNavigate, on
       </div>
       <nav aria-label="POS sections">
         {visibleGroups.map((group) => (
-          <div key={group.label} className="nav-group">
+          <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
             <div className="nav-group-label">{group.label}</div>
             {group.items.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(item.href + '/');
+              const active = activeHref === item.href;
               return (
                 <Link
                   key={item.href}
                   href={item.navigationHref || item.href}
                   className={active ? 'active' : ''}
                   aria-current={active ? 'page' : undefined}
+                  aria-label={item.label}
                   title={collapsed ? item.label : undefined}
                   onClick={onNavigate}
                 >
@@ -110,10 +113,10 @@ const Sidebar = forwardRef(function Sidebar({ mobileOpen = false, onNavigate, on
           </div>
         ))}
         {connectedApps.length > 0 && (
-          <div className="nav-group">
+          <div className="nav-group" role="group" aria-label="Connected Apps">
             <div className="nav-group-label">Connected Apps</div>
             {connectedApps.map((item) => (
-              <a key={item.label} href={item.href} rel="noreferrer" title={collapsed ? item.label : undefined} onClick={onNavigate}>
+              <a key={item.label} href={item.href} rel="noreferrer" aria-label={item.label} title={collapsed ? item.label : undefined} onClick={onNavigate}>
                 <span className="nav-icon"><NavIcon external /></span>
                 <span className="nav-abbr" aria-hidden="true">{collapsedLabel(item.label)}</span>
                 <span className="nav-label">{item.label}</span>

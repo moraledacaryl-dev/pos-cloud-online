@@ -3,26 +3,26 @@
 import { canAccess } from './permissions';
 
 export const ROUTE_ITEMS = [
-  { href: '/account', label: 'Account', title: 'My account', subtitle: 'Sign-in only', permissionsAny: [], group: 'Main', hidden: true },
-  { href: '/dashboard', label: 'Dashboard', title: 'Dashboard', subtitle: 'Live sales, sessions, drawer, and sync snapshot', permissionsAny: ['dashboard.view'], group: 'Main' },
-  { href: '/pos', label: 'POS', title: 'POS Terminal', subtitle: 'Order taking, split payments, and cashier flow', permissionsAny: ['pos.use'], group: 'Main' },
-  { href: '/breakfast', label: 'Breakfast', title: 'Room Breakfast', subtitle: 'Confirmed guest meals and additional breakfast charges', permissionsAny: ['orders.manage'], group: 'Main' },
-  { href: '/kitchen', label: 'Kitchen', title: 'Kitchen', subtitle: 'One KDS for active work, held items, ready orders, stations, and all-day totals', permissionsAny: ['kitchen.view'], group: 'Main' },
-  { href: '/kitchen-board', label: 'Kitchen Board', title: 'Kitchen', subtitle: 'One KDS for active work, held items, ready orders, stations, and all-day totals', permissionsAny: ['kitchen.view'], group: 'Main', hidden: true },
-  { href: '/bar', label: 'Bar', title: 'Kitchen', subtitle: 'Bar station view inside the unified KDS', permissionsAny: ['kitchen.view'], group: 'Main', hidden: true },
-  { href: '/expo', label: 'Expo / Pass', title: 'Kitchen', subtitle: 'Expo/pass view inside the unified KDS', permissionsAny: ['kitchen.view'], group: 'Main', hidden: true },
-  { href: '/customer-display', navigationHref: '/customer-display?setup=1&channel=main', label: 'Customer Display Setup', title: 'Customer Display', subtitle: 'Pair an optional guest screen for live order totals', permissionsAny: ['approvals.manage'], group: 'Main' },
-  { href: '/orders', label: 'Orders', title: 'Orders', subtitle: 'Search, review, and control POS orders across shifts', permissionsAny: ['orders.manage', 'pos.use'], group: 'Main' },
-  { href: '/registers', label: 'Registers', title: 'Registers', subtitle: 'Outlets, register mapping, and drawer ownership', permissionsAny: ['registers.view'], group: 'Operations' },
-  { href: '/sessions', label: 'Sessions', title: 'Sessions', subtitle: 'Open and close shifts with drawer reconciliation', permissionsAny: ['registers.view'], group: 'Operations' },
-  { href: '/cash-movements', label: 'Cash Movements', title: 'Cash Movements', subtitle: 'Paid in, paid out, float, and drawer adjustments', permissionsAny: ['cash.manage'], group: 'Operations' },
-  { href: '/room-charges', label: 'Room Charges', title: 'Room Charges', subtitle: 'Track pending folio charges, disputes, and guest billing', permissionsAny: ['room_charges.view', 'room_charges.manage', 'orders.manage'], group: 'Operations' },
-  { href: '/catalog', label: 'Catalog', title: 'Catalog', subtitle: 'Imported sellable items, pricing, availability, and sync', permissionsAny: ['catalog.view'], group: 'Operations' },
-  { href: '/recipes', label: 'Recipes', title: 'Recipe Library', subtitle: 'Open staff recipe PDFs linked to Accounting dishes', permissionsAny: ['recipes.view'], group: 'Operations' },
-  { href: '/sync', label: 'Sync Queue', title: 'Sync Queue', subtitle: 'Outbox-based accounting sync and retry management', permissionsAny: ['sync.view'], group: 'Admin' },
-  { href: '/settings', label: 'Settings', title: 'Settings', subtitle: 'Accounting connection, sync mode, and UI preferences', permissionsAny: ['settings.manage'], group: 'Admin' },
-  { href: '/users', label: 'Users', title: 'Users', subtitle: 'Cashier, manager, and kitchen user access', permissionsAny: ['users.manage'], group: 'Admin' },
-  { href: '/audit', label: 'Audit Log', title: 'Audit Log', subtitle: 'Review user actions, audits, linked entities, and approval decisions', permissionsAny: ['audit.view', 'reports.view', 'settings.manage'], group: 'Admin' },
+  { href: '/account', label: 'Account', title: 'My account', subtitle: 'Sign-in only', permissionsAny: [], group: 'Service', hidden: true },
+  { href: '/dashboard', label: 'Dashboard', title: 'Dashboard', subtitle: 'Live sales, sessions, drawer, and sync snapshot', permissionsAny: ['dashboard.view'], group: 'Service' },
+  { href: '/pos', label: 'POS', title: 'POS Terminal', subtitle: 'Order taking, split payments, and cashier flow', permissionsAny: ['pos.use'], group: 'Service' },
+  { href: '/breakfast', label: 'Breakfast', title: 'Room Breakfast', subtitle: 'Confirmed guest meals and additional breakfast charges', permissionsAny: ['orders.manage'], group: 'Service' },
+  { href: '/kitchen', label: 'Kitchen', title: 'Kitchen', subtitle: 'One KDS for active work, held items, ready orders, stations, and all-day totals', permissionsAny: ['kitchen.view'], group: 'Service' },
+  { href: '/kitchen-board', label: 'Kitchen Board', title: 'Kitchen', subtitle: 'One KDS for active work, held items, ready orders, stations, and all-day totals', permissionsAny: ['kitchen.view'], group: 'Service', hidden: true },
+  { href: '/bar', label: 'Bar', title: 'Kitchen', subtitle: 'Bar station view inside the unified KDS', permissionsAny: ['kitchen.view'], group: 'Service', hidden: true },
+  { href: '/expo', label: 'Expo / Pass', title: 'Kitchen', subtitle: 'Expo/pass view inside the unified KDS', permissionsAny: ['kitchen.view'], group: 'Service', hidden: true },
+  { href: '/customer-display', navigationHref: '/customer-display?setup=1&channel=main', label: 'Customer Display Setup', title: 'Customer Display', subtitle: 'Pair an optional guest screen for live order totals', permissionsAny: ['approvals.manage'], group: 'Setup' },
+  { href: '/orders', label: 'Orders', title: 'Orders', subtitle: 'Search, review, and control POS orders across shifts', permissionsAny: ['orders.manage', 'pos.use'], group: 'Service' },
+  { href: '/registers', label: 'Registers', title: 'Registers', subtitle: 'Outlets, register mapping, and drawer ownership', permissionsAny: ['registers.view'], group: 'Drawer' },
+  { href: '/sessions', label: 'Sessions', title: 'Sessions', subtitle: 'Open and close shifts with drawer reconciliation', permissionsAny: ['registers.view'], group: 'Drawer' },
+  { href: '/cash-movements', label: 'Cash Movements', title: 'Cash Movements', subtitle: 'Paid in, paid out, float, and drawer adjustments', permissionsAny: ['cash.manage'], group: 'Drawer' },
+  { href: '/room-charges', label: 'Room Charges', title: 'Room Charges', subtitle: 'Track pending folio charges, disputes, and guest billing', permissionsAny: ['room_charges.view', 'room_charges.manage', 'orders.manage'], group: 'Service' },
+  { href: '/catalog', label: 'Catalog', title: 'Catalog', subtitle: 'Imported sellable items, pricing, availability, and sync', permissionsAny: ['catalog.view'], group: 'Menu' },
+  { href: '/recipes', label: 'Recipes', title: 'Recipe Library', subtitle: 'Open staff recipe PDFs linked to Accounting dishes', permissionsAny: ['recipes.view'], group: 'Menu' },
+  { href: '/sync', label: 'Sync Queue', title: 'Sync Queue', subtitle: 'Outbox-based accounting sync and retry management', permissionsAny: ['sync.view'], group: 'Review' },
+  { href: '/settings', label: 'Settings', title: 'Settings', subtitle: 'Accounting connection, sync mode, and UI preferences', permissionsAny: ['settings.manage'], group: 'Setup' },
+  { href: '/users', label: 'Users', title: 'Users', subtitle: 'Cashier, manager, and kitchen user access', permissionsAny: ['users.manage'], group: 'Setup' },
+  { href: '/audit', label: 'Audit Log', title: 'Audit Log', subtitle: 'Review user actions, audits, linked entities, and approval decisions', permissionsAny: ['audit.view', 'reports.view', 'settings.manage'], group: 'Review' },
 ];
 
 export function normalizeRoutePath(pathname) {
@@ -52,13 +52,24 @@ export function getRouteSubtitle(pathname) {
   return getRouteMeta(pathname)?.subtitle || 'Fast cashier operations with clean accounting sync';
 }
 
+// Display-only organization; ROUTE_ITEMS order still owns fallback landing
+// decisions, and authorization continues to read the same route permissions.
+const NAVIGATION_GROUP_ORDER = ['Service', 'Drawer', 'Menu', 'Review', 'Setup'];
+const KITCHEN_ALIASES = new Set(['/kitchen-board', '/bar', '/expo']);
+
 export function routeGroups() {
   const groups = ROUTE_ITEMS.reduce((acc, item) => {
     acc[item.group] = acc[item.group] || [];
     acc[item.group].push(item);
     return acc;
   }, {});
-  return Object.entries(groups).map(([label, items]) => ({ label, items }));
+  const labels = [...NAVIGATION_GROUP_ORDER, ...Object.keys(groups).filter((label) => !NAVIGATION_GROUP_ORDER.includes(label))];
+  return labels.filter((label) => groups[label]?.length).map((label) => ({ label, items: groups[label] }));
+}
+
+export function activeNavigationHref(pathname) {
+  const route = getRouteMeta(pathname);
+  return KITCHEN_ALIASES.has(route?.href) ? '/kitchen' : route?.href || null;
 }
 
 export function routeCanAccess(user, pathname) {
