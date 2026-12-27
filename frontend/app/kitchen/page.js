@@ -312,30 +312,35 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     <div className={`kds-page${recipeLine ? ' recipe-open' : ''}`}>
       <audio ref={audioRef} src="/sounds/kds-alert.wav" preload="auto" />
 
-      <section className="section kds-topbar">
-        <div>
+      <section className="section kds-toolbar" aria-label="Ticket board controls">
+        <div className="kds-topbar">
           <h1>{defaults.title}</h1>
-          <p className="muted">Active tickets and station queues.</p>
+          <div className="kds-top-actions">
+            <span className={`badge ${connectionState === 'connected' ? 'success' : connectionState === 'connecting' ? 'warn' : 'danger'}`}>{connectionState === 'connected' ? 'Live updates connected' : connectionState === 'connecting' ? 'Connecting · polling active' : 'Live updates offline · polling active'}</span>
+            <span className="small muted">Last refreshed {lastRefreshAt ? lastRefreshAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}</span>
+            <span className={`badge ${newTicketCount ? 'warn' : 'info'}`}>{newTicketCount ? `${newTicketCount} new` : 'No new'}</span>
+            <button type="button" className="secondary" aria-pressed={soundEnabled} onClick={() => enableSound().catch(() => {})}>{soundEnabled ? 'Sound enabled' : 'Enable sound'}</button>
+            <button type="button" className="secondary" onClick={() => { setNewTicketCount(0); loadTickets().catch(() => {}); }}>Refresh</button>
+            <button type="button" className="secondary" onClick={() => window.print()}>Print</button>
+          </div>
         </div>
-        <div className="kds-top-actions">
-          <span className={`badge ${connectionState === 'connected' ? 'success' : connectionState === 'connecting' ? 'warn' : 'danger'}`}>{connectionState === 'connected' ? 'Live updates connected' : connectionState === 'connecting' ? 'Connecting · polling active' : 'Live updates offline · polling active'}</span>
-          <span className="small muted">Last refreshed {lastRefreshAt ? lastRefreshAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}</span>
-          <span className={`badge ${newTicketCount ? 'warn' : 'info'}`}>{newTicketCount ? `${newTicketCount} new` : 'No new'}</span>
-          <button type="button" className="secondary" aria-pressed={soundEnabled} onClick={() => enableSound().catch(() => {})}>{soundEnabled ? 'Sound enabled' : 'Enable sound'}</button>
-          <button type="button" className="secondary" onClick={() => { setNewTicketCount(0); loadTickets().catch(() => {}); }}>Refresh</button>
-          <button type="button" className="secondary" onClick={() => window.print()}>Print</button>
+        <div className="kds-controls">
+          <div className="kds-filter-group">
+            <span className="kds-filter-label" aria-hidden="true">Station</span>
+            <div className="segmented kds-segmented" role="group" aria-label="Station">
+              {STATIONS.map((item) => <button key={item.key || 'all'} type="button" className={`toggle-btn ${station === item.key ? 'on' : ''}`} aria-pressed={station === item.key} onClick={() => setStation(item.key)}>{item.label}</button>)}
+            </div>
+          </div>
+          <div className="kds-filter-group">
+            <span className="kds-filter-label" aria-hidden="true">View</span>
+            <div className="segmented kds-segmented" role="group" aria-label="Ticket view">
+              {VIEWS.map((item) => <button key={item.key} type="button" className={`toggle-btn ${view === item.key ? 'on' : ''}`} aria-pressed={view === item.key} onClick={() => setView(item.key)}>{item.label}</button>)}
+            </div>
+          </div>
         </div>
       </section>
 
       <BreakfastPreparationPanel station={station}/>
-      <section className="section kds-controls">
-        <div className="segmented kds-segmented">
-          {STATIONS.map((item) => <button key={item.key || 'all'} type="button" className={`toggle-btn ${station === item.key ? 'on' : ''}`} onClick={() => setStation(item.key)}>{item.label}</button>)}
-        </div>
-        <div className="segmented kds-segmented">
-          {VIEWS.map((item) => <button key={item.key} type="button" className={`toggle-btn ${view === item.key ? 'on' : ''}`} onClick={() => setView(item.key)}>{item.label}</button>)}
-        </div>
-      </section>
 
       {!!notice && <p className="notice-text">{notice}</p>}
       {!!error && <p className="error-text">{error}</p>}
