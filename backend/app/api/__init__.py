@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 
+from app.api.after_hours import router as after_hours_router
 from app.api.approvals import router as approvals_router
 from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
@@ -23,6 +24,7 @@ from app.api.system_settings import router as system_settings_router
 from app.services.browser_auth import validate_browser_csrf
 
 api_router = APIRouter(dependencies=[Depends(validate_browser_csrf)])
+api_router.include_router(after_hours_router, prefix='/after-hours', tags=['after-hours'])
 api_router.include_router(auth_router, prefix='/auth', tags=['auth'])
 api_router.include_router(dashboard_router, prefix='/dashboard', tags=['dashboard'])
 api_router.include_router(customer_display_router, prefix='/customer-display', tags=['customer-display'])
