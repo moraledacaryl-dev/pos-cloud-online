@@ -119,6 +119,12 @@ export default function AppShell({ children }) {
     );
   }
 
+  // Restricted direct-entry lane uses the same authentication guard without
+  // the general cashier sidebar, global actions or sync controls.
+  if (pathname === '/after-hours') {
+    return <div className="app-shell standalone-shell"><main className="main standalone-main"><RouteGuard>{children}</RouteGuard></main></div>;
+  }
+
   const ContentElement = isStandalone ? 'div' : 'main';
 
   return (
