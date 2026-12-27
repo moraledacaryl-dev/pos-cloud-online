@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useRef,useState} from 'react';
-import {request} from '../../lib/api';
+import {logoutSession,request} from '../../lib/api';
 import {money,printReceipt} from '../../lib/receipt';
 import {useCurrentUser} from '../../lib/useCurrentUser';
 
@@ -70,7 +70,7 @@ function Workspace({user}){
       {menu.items.filter(i=>!query||[i.name,i.category].join(' ').toLowerCase().includes(query.toLowerCase())).map(item=><div className="card row wrap" key={item.id}><div><strong>{item.name}</strong><p className="muted">{money(item.price)}</p></div><div className="row"><button aria-label={'Remove '+item.name} disabled={!cart[item.id]||busy} onClick={()=>quantity(item.id,-1)}>−</button><span>{cart[item.id]||0}</span><button aria-label={'Add '+item.name} disabled={busy} onClick={()=>quantity(item.id,1)}>+</button></div></div>)}
       <button className="primary" disabled={busy||!Object.values(cart).some(q=>q>0)} onClick={create}>{busy?'Saving…':'Review sale and confirmed total'}</button>
     </section>}
-    <p className="muted">Return to Operations by switching to the original tab.</p>
+    <div className="row wrap"><p className="muted">Return to Operations by switching to the original tab.</p><button className="secondary" type="button" disabled={busy} onClick={async()=>{try{await logoutSession();}finally{window.location.replace('/login');}}}>Sign out of POS</button></div>
   </div>;
 }
 
