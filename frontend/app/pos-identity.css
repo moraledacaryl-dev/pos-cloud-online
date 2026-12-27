@@ -346,3 +346,20 @@ button.secondary:hover,.button-link.secondary:hover,.secondary-link:hover,
   .kds-toolbar .kds-filter-label { flex-basis: 100%; }
   .kds-toolbar .kds-segmented { flex: 1 1 100%; }
 }
+
+
+/* Group the existing management links without replacing the collapsible
+   sidebar or reducing touch targets. The terminal still owns full screen. */
+.sidebar nav { gap: 5px; }
+.sidebar nav > .nav-group { margin-bottom: 2px; }
+.sidebar .nav-group-label { margin: 5px 8px 4px; font-size: 10px; }
+.sidebar.collapsed nav > .nav-group { margin-bottom: 4px; }
+@media (max-width: 1000px) {
+  .sidebar nav a { min-height: 44px; }
+  /* Match the graphite desktop shell: earlier mobile rules have a more
+     specific white background, which makes the light labels unreadable. */
+  .app-shell:not(.standalone-shell):not(.terminal-shell) .sidebar {
+    background: linear-gradient(165deg,#25283d,#1d2032 70%) #1d2032;
+    border-right: 0;
+  }
+}

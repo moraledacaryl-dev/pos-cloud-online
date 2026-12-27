@@ -82,7 +82,7 @@
     "frontend/app/kitchen/page.js": "fc7deff69530bb0e0b843f01acd500522b92bf54ea259559a61ade88cbb3f98e",
     "frontend/app/login/page.js": "d222d2257051251179622f318a80c40abf114a7b3324464de939f042c0745f18",
     "frontend/app/orders/page.js": "b3406153387fba2d9277614db10f7c59e5c755f4d292afb2ac96c2e2c3ad472b",
-    "frontend/app/pos-identity.css": "66f24796143654708758ecfe063348882f867299b276e94a74e01f5c6018ad4f",
+    "frontend/app/pos-identity.css": "91e355cc29d9edce8f2a4e88e5efaa974de70b6373f8e0cede45d320d6ba564f",
     "frontend/app/pos/page.js": "1ba2ab045df6c175a3ed9abfdfa38d7b7e11337353f15ed125d3a72d1bf1425b",
     "frontend/app/room-charges/page.js": "9e5e8fe98384a316279691ae8002d0a5ae86d29d411fd7bb1a94bec1bdeb0c0f",
     "frontend/app/settings/page.js": "68236d9c40542f1d5b42d7fa1f157ce7a88ef422546ce01fc4b890c48a026c66",
@@ -97,7 +97,7 @@
     "frontend/lib/permissions.js": "a34541184a1f0af91e3a9d2cd55cb9cf37edc6405e36768dc8fdbbe79b566f8d",
     "frontend/lib/posPayloads.mjs": "c5fc1b94cf7a088880a2b6f6c4de416620125888dbf850ba54b9267afc02ee63",
     "frontend/lib/posWorkspace.mjs": "f2d623d2a4130376c610c1e9a6800a6fae2936999073d617f3d745bf18ab69c8",
-    "frontend/lib/routes.js": "c77aba933a537c59d7b68f95b9383fa9dfb196736f6280f1bed9d25cfeed22ca",
+    "frontend/lib/routes.js": "a4d1c1aa56f60d74f085c13a08bf27529fd5404ec00586b05c60a57fa35a870b",
     "frontend/components/StaffWorkRoles.js": "a00ce3f1ff20470f75f9d8d95f73bc6a1c8f16ad8168eb98950ac40d588012be"
   },
   "reviewed_candidate_scope": "Owner-review-only breakfast night-before plans, verified guest-slot pickup, separate included drink preparation. Existing employee course and history unchanged; new media/activation pending.",
