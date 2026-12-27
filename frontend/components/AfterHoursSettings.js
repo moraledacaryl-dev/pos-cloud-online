@@ -32,7 +32,7 @@ function OwnerSettings(){
     {error&&<p role="alert" className="error-text">{error}</p>}
     {message&&<p role="status" className="success-text">{message}</p>}
     {data&&policy&&<>
-      <p className="muted">{data.runtime_enabled?'Runtime gate available; sale workflow is not yet connected in this candidate.':'Runtime held off — configuration only.'}</p>
+      <p className="muted">{data.runtime_enabled?'Runtime gate available; enable only after protected release and named shift review.':'Runtime held off — configuration only.'}</p>
       <label className="field-inline"><input type="checkbox" checked={policy.enabled} disabled={!data.runtime_enabled||busy} onChange={e=>set('enabled',e.target.checked)}/>Enable approved after-hours sales</label>
       <div className="form-grid">
         <label className="field">Start (Manila)<input type="time" value={(policy.start||'').slice(0,5)} onChange={e=>set('start',e.target.value||null)}/></label>
