@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     # Owner-reviewed package request: update this workflow only on the dedicated training branch.
-    branches: ['training/role-video-workflows-20261224']
+    branches: ['light/pos-training-native-windows-preview-20261227']
     paths: ['.github/workflows/pos-training.yml']
   pull_request:
     paths:
@@ -30,7 +30,7 @@ jobs:
       - name: Verify exact reviewed course source for branch package request
         if: github.event_name == 'push'
         run: |
-          git diff --exit-code 251a335e2eeb4ebd3a172815ab80aa5968e90470 HEAD -- . ':(exclude).github/workflows/pos-training.yml' ':(exclude)scripts/training/source-contract.py'
+          git diff --exit-code 6832e175e42609243c087456a9b30ff3ffba772d HEAD -- . ':(exclude).github/workflows/pos-training.yml'
           test "$(git rev-parse HEAD:scripts/training/source-contract.py)" = 'f9484b4dee53dd0ac67db648d0bfa5eb7ae17ec2'
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with: {python-version: '3.12'}
@@ -66,11 +66,11 @@ jobs:
             frontend/training-preview-test-results
   native:
     name: Native training app (${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/training/role-video-workflows-20261224')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/light/pos-training-native-windows-preview-20261227')
     needs: course
     strategy:
       fail-fast: false
-      matrix: {os: [macos-latest, macos-15-intel, windows-latest]}
+      matrix: {os: [windows-latest]}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
