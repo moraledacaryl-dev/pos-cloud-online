@@ -79,7 +79,7 @@
     "frontend/app/kitchen/page.js": "aeedc3a17813b6e3c67de3d3c529e5d6a8ee54d82feb86d4eb06e343138e82c2",
     "frontend/app/orders/page.js": "b3406153387fba2d9277614db10f7c59e5c755f4d292afb2ac96c2e2c3ad472b",
     "frontend/app/pos-identity.css": "46f6b7f5322ecb6533d337e674749978fe46b9a207d659bc402ae19bc106f371",
-    "frontend/app/pos/page.js": "86305b874c520e44d0e2dde2dbfd36ff0ae83679089919e0fba63a9b45a27879",
+    "frontend/app/pos/page.js": "1eebb670c5fad82617b4e1640e3582fd07b3aef9234c72f97bf7503f9ec3f58d",
     "frontend/app/room-charges/page.js": "9e5e8fe98384a316279691ae8002d0a5ae86d29d411fd7bb1a94bec1bdeb0c0f",
     "frontend/app/settings/page.js": "fed1498a304662767c4a3ceb32fd805aa6fc36b45fae19f9b47b4c7ef7be823a",
     "frontend/components/OperationalRoleAccess.js": "06efd023b066b49ec05c87ab7597f73e2b9d5a650111e54d423295bd36925834",
@@ -91,7 +91,8 @@
     "frontend/lib/permissions.js": "bd79efc487926e90fbf2c1c71570431026c4620c5f373c9b075d99868b53b808",
     "frontend/lib/posPayloads.mjs": "c5fc1b94cf7a088880a2b6f6c4de416620125888dbf850ba54b9267afc02ee63",
     "frontend/lib/posWorkspace.mjs": "f2d623d2a4130376c610c1e9a6800a6fae2936999073d617f3d745bf18ab69c8",
-    "frontend/lib/routes.js": "7e9ae4fa34d07f70be0e7d8690f27cad61b653a32a03fb7b4179146cdd443606"
+    "frontend/lib/routes.js": "7e9ae4fa34d07f70be0e7d8690f27cad61b653a32a03fb7b4179146cdd443606",
+    "frontend/app/pos-order-workspace.css": "a38c0e8a6ca1472c44f70455adfc9f95286e8f52841c0762e8f344027b6c0258"
   },
   "reviewed_candidate_scope": "POS #147 room-charge verified identity and independent authorization, manual settlement evidence, kitchen recall/staggered service, dashboard indicator lesson; production code remains unchanged by this training-only patch.",
   "candidate_review": {
@@ -102,5 +103,12 @@
     "activation_run": "51677014561",
     "lesson_draft": "docs/training/BREAKFAST-OWNER-REVIEW.md",
     "training_publication": false
+  },
+  "cashier_ui_owner_preview": {
+    "scope": "Exact approved #161 visual patch ported onto dedicated training package; not full production source equality. Existing role condition, source pin, course and breakfast preview remain as before.",
+    "production_candidate": "6a8e393d8437e94d65ae182946b0118732014384",
+    "training_base": "c05d21cf21f4a18fcfd86d44a7472d368ddaec95",
+    "training_publication": false,
+    "pr": 161
   }
 }

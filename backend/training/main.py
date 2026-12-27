@@ -334,7 +334,7 @@ def create_app(root: Path, guard_network=True, breakfast_preview=None):
 
     # Existing curriculum decision check plus a distinct transfer/safety scenario.
     module_scenarios = {
-        "A": ("A previous cashier left their session open. What should you do?", "Ask the lead to verify the correct drawer and session before recording sales.", ["Use whichever session is open.", "Enter a second session to avoid checking."]),
+        "A": ("The POS header shows the wrong drawer or a previous cashier’s session. What should you do?", "Ask the lead to verify the correct drawer and session before recording sales.", ["Use whichever session is open.", "Enter a second session to avoid checking."]),
         "B": ("The guest changes the order after you have saved it. What is the safe first action?", "Open and verify the existing order and coordinate any affected kitchen items.", ["Create a second order for all the same items.", "Ignore the change until payment."]),
         "C": ("Payment confirmation disappears during a connection problem. What comes first?", "Verify the original payment/order status before accepting or retrying payment.", ["Charge the guest again immediately.", "Treat a blank screen as a confirmed payment."]),
         "D": ("A room or guest cannot be verified. What should you do?", "Stop the room charge and ask the responsible lead to verify the correct folio.", ["Charge any room with a similar name.", "Enter an invented room number."]),

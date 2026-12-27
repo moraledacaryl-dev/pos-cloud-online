@@ -575,3 +575,43 @@
 }
 .pos-page-root .cashier-checkout .checkout-live-totals > div strong { font-size: .87rem; }
 .cashier-checkout .checkout-inline-help { margin: 3px 0; color: #85551a; font-size: .83rem; }
+
+
+/* Keep the active drawer and connection in view while working an order.
+   The toolbar remains part of the existing full-screen terminal: no navigation
+   or session switching is introduced while the cart may be unsaved. */
+.terminal-main .cashier-workspace .order-topbar { row-gap: 5px; padding-block-end: 8px; }
+.cashier-workspace .cashier-context-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 0;
+}
+.cashier-workspace .cashier-session-context {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.cashier-workspace .cashier-session-context strong { color: var(--ink); }
+.cashier-workspace .cashier-context-strip .badge { flex: 0 0 auto; max-width: 100%; }
+.cashier-workspace .cashier-panel-heading :is(h2,h3) {
+  font-size: clamp(1.2rem, 2vw, 1.6rem);
+}
+.cashier-workspace .cashier-notice {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 5px 10px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .cashier-workspace .cashier-context-strip { gap: 3px 6px; }
+  .cashier-workspace .cashier-session-context { flex-basis: 100%; font-size: .74rem; }
+  .cashier-workspace .cashier-context-strip .badge { font-size: .7rem; }
+}
