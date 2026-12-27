@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { todayISO } from '../lib/posWorkspace.mjs';
+import { ROLE_PERMISSION_FALLBACKS } from '../lib/permissions.js';
 
 const catalog = [
   ['Chicken Inasal', 'Mains', 245], ['Pork Mushroom Steak', 'Mains', 265],
@@ -14,15 +15,20 @@ const catalog = [
   price, is_active: true, is_available: true,
 }));
 
-for (const [name, width, height, compact] of [
-  ['phone', 390, 844, true],
-  ['iPad portrait', 768, 1024, true],
-  ['iPad landscape', 1024, 768, false],
-  ['desktop at 125% effective viewport', 1536, 864, false],
+for (const [name, width, height, compact, role] of [
+  ['phone', 390, 844, true, 'cashier'],
+  ['iPad portrait', 768, 1024, true, 'kitchen_barista'],
+  ['iPad landscape', 1024, 768, false, 'barista'],
+  ['desktop at 125% effective viewport', 1536, 864, false, 'owner'],
 ]) {
-  test(`POS order entry on ${name}: one checkout and no overflow`, async ({ page }) => {
+  test(`POS order entry on ${name} as ${role}: one checkout and no overflow`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const mutations = [];
+    // The combined work role has no permissive fallback: model an enabled,
+    // explicit server grant combining Kitchen and Barista access for this fixture.
+    const permissions = role === 'kitchen_barista'
+      ? [...new Set([...ROLE_PERMISSION_FALLBACKS.kitchen, ...ROLE_PERMISSION_FALLBACKS.barista])]
+      : ROLE_PERMISSION_FALLBACKS[role];
     await page.route('**/api/**', async (route) => {
       const method = route.request().method();
       const url = new URL(route.request().url());
@@ -37,7 +43,7 @@ for (const [name, width, height, compact] of [
         return;
       }
       const replies = {
-        '/api/auth/me': { id: 1, username: 'tablet-test', role: 'owner', full_name: 'Tablet Test' },
+        '/api/auth/me': { id: 1, username: 'tablet-test', role, permissions, full_name: 'Tablet Test' },
         '/api/catalog/items': catalog,
         '/api/registers': [{ id: 1, name: 'Training register', code: 'TEST', default_order_type: 'dine_in' }],
         '/api/register-sessions': [{
