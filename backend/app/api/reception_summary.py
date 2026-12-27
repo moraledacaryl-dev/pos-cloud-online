@@ -187,6 +187,7 @@ def paired_breakfast_service(db: Session, business_date: str, station: str) -> d
                  BreakfastDrinkTask.drink_choice, BreakfastDrinkTask.status,
                  PosOrderLine.id, PosOrderLine.order_id, PosOrderLine.quantity,
                  PosOrderLine.prep_station, PosOrderLine.kitchen_status)
+        .select_from(PosOrder)
         .outerjoin(BreakfastDrinkTask, BreakfastDrinkTask.order_id == PosOrder.id)
         .outerjoin(PosOrderLine, PosOrderLine.id == BreakfastDrinkTask.meal_line_id)
         .filter(PosOrder.business_date == business_date, PosOrder.source_channel == SOURCE,
