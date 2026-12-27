@@ -1,4 +1,6 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
+from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -9,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.api import after_hours
 from app.api.deps import get_current_user
 from app.db.database import Base, get_db
-from app.models.entities import AuditLog, CatalogItem, Outlet, PosOrder, Register, RegisterSession, User
+from app.models.entities import AuditLog, CashMovement, CatalogItem, Outlet, PosOrder, PosOrderPayment, Register, RegisterSession, SyncOutboxEvent, User
 from app.models.staff_identity import PosUserStaffLink, StaffIdentity
 from app.services.pos_service import today_iso
 
@@ -26,8 +28,9 @@ def test_owner_only_settings_are_audited_and_default_off(monkeypatch):
         employee=User(username='fixture-security',role='staff',hashed_password='not-a-credential',is_active=True)
         identity=StaffIdentity(source_staff_id=101,employee_code='FIX-S',display_name='Fixture Security',is_active=True)
         outlet=Outlet(code='FIX',name='Fixture outlet',is_active=True)
-        item=CatalogItem(menu_item_name='Fixture snack',display_name='Fixture snack',inventory_variant_id='fixture-variant',is_active=True,is_available=True)
-        db.add_all([employee,identity,outlet,item]);db.flush()
+        item=CatalogItem(menu_item_name='Fixture snack',display_name='Fixture snack',inventory_variant_id='fixture-variant',is_active=True,is_available=True,price=50)
+        owner=User(username='fixture-owner',role='owner',hashed_password='not-a-credential',is_active=True)
+        db.add_all([employee,owner,identity,outlet,item]);db.flush()
         register=Register(outlet_id=outlet.id,code='FIX-R',name='Fixture register',is_active=True,accounting_financial_account_id=41)
         db.add_all([register,PosUserStaffLink(user_id=employee.id,staff_identity_id=identity.id)]);db.flush()
         shift=RegisterSession(register_id=register.id,session_code='FIX-SHIFT',business_date=today_iso(),shift_name='Fixture night',status='open')
@@ -39,7 +42,7 @@ def test_owner_only_settings_are_audited_and_default_off(monkeypatch):
         with TestClient(app) as client:
             path='/after-hours/settings'
             assert client.get(path).status_code==403
-            actor.role='owner';actor.username='fixture-owner'
+            actor.role='owner';actor.username='fixture-owner';actor.id=owner.id
             initial=client.get(path).json()
             assert initial['policy']['enabled'] is False and initial['runtime_enabled'] is False
             assert initial['users']==[{'id':employee.id,'name':'fixture-security'}]
@@ -56,6 +59,43 @@ def test_owner_only_settings_are_audited_and_default_off(monkeypatch):
             assert client.put(path,json={'expected_revision':saved.json()['revision'],'policy':selected}).status_code==200
             assert db.query(AuditLog).filter_by(action='security.after_hours_policy_updated').count()==1
             assert db.query(PosOrder).count()==0
-            actor.role='staff'
+            actor.role='staff';actor.id=employee.id;actor.username=employee.username
             assert client.put(path,json=command).status_code==403
+            assert client.get('/after-hours/menu').status_code==403
+            # Runtime override exists only in this fictional in-memory test.
+            monkeypatch.setenv('POS_AFTER_HOURS_ENABLED','true')
+            class FixedClock(datetime):
+                @classmethod
+                def now(cls,tz=None):
+                    return datetime(2026,1,2,14,tzinfo=UTC)
+            monkeypatch.setattr(after_hours,'datetime',FixedClock)
+            actor.role='owner';actor.id=owner.id;actor.username=owner.username
+            enabled=client.put(path,json={'expected_revision':saved.json()['revision'],'policy':{**selected,'enabled':True}})
+            assert enabled.status_code==200,enabled.text
+            actor.role='staff';actor.id=employee.id;actor.username=employee.username
+            menu=client.get('/after-hours/menu')
+            assert menu.status_code==200,menu.text
+            assert [item_row['id'] for item_row in menu.json()['items']]==[item.id]
+            assert 'accounting_financial_account_id' not in menu.text
+            sale={'client_request_id':str(uuid4()),'lines':[{'catalog_item_id':item.id,'quantity':2}]}
+            assert client.post('/after-hours/orders',json={**sale,'lines':[{'catalog_item_id':999,'quantity':1}]}).status_code==403
+            assert client.post('/after-hours/orders',json={**sale,'lines':[{'catalog_item_id':item.id,'quantity':1,'discount_amount':1}]}).status_code==422
+            created=client.post('/after-hours/orders',json=sale)
+            assert created.status_code==200,created.text
+            order_id=created.json()['id']
+            assert client.post('/after-hours/orders',json=sale).json()['id']==order_id
+            assert db.query(PosOrder).count()==1 and db.get(PosOrder,order_id).cashier_user_id==employee.id
+            pay=f'/after-hours/orders/{order_id}/pay'
+            assert client.post(pay,json={'tender':'cash','amount_received':'1.00'}).status_code==400
+            assert client.post(pay,json={'tender':'card','amount_received':'100.00','reference':'FIX'}).status_code==403
+            result=client.post(pay,json={'tender':'cash','amount_received':'100.00'})
+            assert result.status_code==200,result.text
+            assert result.json()['status']=='paid' and 'receipt_profile' in result.json()
+            counts=[db.query(model).count() for model in (PosOrder,PosOrderPayment,CashMovement,SyncOutboxEvent)]
+            assert counts[0]==counts[1]==counts[2]==1 and counts[3]>0
+            assert client.post(pay,json={'tender':'cash','amount_received':'100.00'}).json()==result.json()
+            assert client.post(pay,json={'tender':'cash','amount_received':'101.00'}).status_code==409
+            assert counts==[db.query(model).count() for model in (PosOrder,PosOrderPayment,CashMovement,SyncOutboxEvent)]
+            actor.id=999
+            assert client.get(f'/after-hours/orders/{order_id}').status_code==403
     engine.dispose()
