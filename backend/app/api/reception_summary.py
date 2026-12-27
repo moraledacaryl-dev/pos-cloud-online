@@ -167,3 +167,94 @@ def operations_breakfast_plans(response: Response, _authorized: None = Depends(r
     response.headers["Cache-Control"] = "no-store"
     return {"business_date": business_date, "observed_at": datetime.now(UTC).isoformat(),
             "scope": "eligible_unreserved_planned_slots_only", "days": days}
+
+# Counts of actual POS meal/drink task pairs. This neither infers a booking's
+# presence nor calls Accounting for guest/folio data.
+MEAL_STATES = (*ACTIVE_LINE_STATES, 'served')
+DRINK_STATES = (*ACTIVE_DRINK_STATES, 'served')
+
+
+def paired_breakfast_service(db: Session, business_date: str, station: str) -> dict:
+    from app.models.entities import PosOrderLine
+    from app.services.breakfast_orders import SOURCE
+
+    # Read the paired facts in one statement. Left joins allow explicit reporting
+    # of legacy breakfast orders without preselected drink tasks rather than
+    # treating them as served or silently dropping them.
+    rows = (
+        db.query(PosOrder.id, PosOrder.seat_count, PosOrder.breakfast_reservation_id,
+                 BreakfastDrinkTask.id, BreakfastDrinkTask.guest_slot, BreakfastDrinkTask.station,
+                 BreakfastDrinkTask.drink_choice, BreakfastDrinkTask.status,
+                 PosOrderLine.id, PosOrderLine.order_id, PosOrderLine.quantity,
+                 PosOrderLine.prep_station, PosOrderLine.kitchen_status)
+        .select_from(PosOrder)
+        .outerjoin(BreakfastDrinkTask, BreakfastDrinkTask.order_id == PosOrder.id)
+        .outerjoin(PosOrderLine, PosOrderLine.id == BreakfastDrinkTask.meal_line_id)
+        .filter(PosOrder.business_date == business_date, PosOrder.source_channel == SOURCE,
+                PosOrder.status.notin_(['voided', 'cancelled', 'refunded']))
+        .limit(10001).all()
+    )
+    if len(rows) > 10000:
+        raise ValueError('Breakfast service scope too large.')
+    grouped = {}
+    meal_counts = {status: 0 for status in MEAL_STATES}
+    drink_counts = {status: 0 for status in DRINK_STATES}
+    fully_served = 0
+    unpaired_orders = 0
+    for (order, seats, reservation, task, slot, target, choice, drink,
+         line, line_order, qty, meal_station, meal) in rows:
+        if not reservation or type(seats) is not int or not 1 <= seats <= 100:
+            raise ValueError('Canonical breakfast order evidence incomplete.')
+        group = grouped.setdefault(order, {'seats': seats, 'pairs': [], 'slots': set(), 'lines': set()})
+        if group['seats'] != seats:
+            raise ValueError('Conflicting breakfast seat count.')
+        if task is None:
+            continue
+        if (type(slot) is not int or not 1 <= slot <= 100 or slot in group['slots']
+                or line is None or line in group['lines'] or line_order != order
+                or qty != 1 or meal_station != 'kitchen' or target != station
+                or choice not in breakfast_preparation.DRINKS or meal not in MEAL_STATES
+                or drink not in DRINK_STATES):
+            raise ValueError('Breakfast meal/drink pair not verified.')
+        group['slots'].add(slot)
+        group['lines'].add(line)
+        group['pairs'].append((meal, drink))
+    for group in grouped.values():
+        pairs = group['pairs']
+        if not pairs:
+            unpaired_orders += 1
+            continue
+        if len(pairs) != group['seats']:
+            raise ValueError('Breakfast meal/drink coverage incomplete.')
+        for meal, drink in pairs:
+            meal_counts[meal] += 1
+            drink_counts[drink] += 1
+            if meal == drink == 'served':
+                fully_served += 1
+    paired_slots = sum(meal_counts.values())
+    return {'state': 'available', 'service_date': business_date, 'drink_station': station,
+            'paired_guest_slots': paired_slots, 'fully_served_guest_slots': fully_served,
+            'not_fully_served_guest_slots': paired_slots - fully_served,
+            'meal_task_statuses': meal_counts, 'drink_task_statuses': drink_counts,
+            'unpaired_breakfast_orders': unpaired_orders}
+
+
+@router.get('/operations-breakfast-service')
+def operations_breakfast_service(
+    response: Response, _authorized: None = Depends(require_reception_summary),
+    db: Session = Depends(get_db),
+):
+    business_date = today_iso()
+    if (os.getenv('POS_RECEPTION_BREAKFAST_SERVICE_ENABLED', '').lower() != 'true'
+            or not breakfast_preparation.enabled()):
+        service = {'state': 'disabled', 'service_date': business_date}
+    else:
+        try:
+            service = paired_breakfast_service(db, business_date, breakfast_preparation.station())
+        except ValueError:
+            service = {'state': 'unavailable', 'service_date': business_date}
+    if today_iso() != business_date:
+        raise HTTPException(503, 'Reception summary unavailable.')
+    response.headers['Cache-Control'] = 'no-store'
+    return {'business_date': business_date, 'observed_at': datetime.now(UTC).isoformat(),
+            'scope': 'canonical_pos_paired_breakfast_tasks_only', 'service': service}
