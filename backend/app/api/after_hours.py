@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+from datetime import UTC, datetime
+from decimal import Decimal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,12 +13,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.orders import add_order, settle_order
+from app.api.system_settings import public_receipt_profile
 from app.db.database import get_db
-from app.models.entities import CatalogItem, Register, RegisterSession, SystemSetting, User
+from app.models.entities import CatalogItem, PosOrder, Register, RegisterSession, SystemSetting, User
 from app.models.staff_identity import PosUserStaffLink, StaffIdentity
-from app.services.after_hours_policy import AfterHoursPolicy
+from app.schemas.common import OrderCreate, OrderLineCreate, OrderPaymentCreate, OrderPayPayload
+from app.services.after_hours_policy import AfterHoursPolicy, SalePayment, SaleRequest
 from app.services.audit_service import write_audit_log
-from app.services.pos_service import today_iso
+from app.services.pos_service import OrderCreateReplayConflict, find_order_creation_replay, get_order, setting_json, today_iso
 from app.services.sync_service import fetch_accounting_financial_accounts
 
 router = APIRouter()
@@ -138,3 +143,129 @@ async def save_settings(payload:PolicyUpdate,db:Session=Depends(get_db),user=Dep
         db.rollback()
         raise HTTPException(409,'Another settings change finished first. Reload before saving.') from None
     return {'policy':after,'revision':revision(row),'runtime_enabled':runtime_enabled()}
+
+
+SOURCE = 'after_hours'
+
+
+def sale_scope(db,user,*,lock=False):
+    if not runtime_enabled() or user.role!='staff' or not user.is_active or user.must_change_password:
+        raise HTTPException(403,'After-hours access is not active.')
+    if not staff_choices(db).filter(User.id==user.id).first():
+        raise HTTPException(403,'After-hours access requires an active named employee.')
+    policy=parse_policy(policy_row(db,lock=lock))
+    if not policy.enabled or user.id not in policy.user_ids:
+        raise HTTPException(403,'After-hours access is not active.')
+    query=db.query(RegisterSession).filter_by(id=policy.shift_session_id)
+    if lock:
+        query=query.with_for_update().populate_existing()
+    session=query.first()
+    if not session or session.business_date!=today_iso() or not session.register or not session.register.is_active:
+        raise HTTPException(409,'The assigned shift is no longer available. Ask the owner to review it.')
+    try:
+        policy.authorize(user_id=user.id,active=user.is_active,must_change_password=user.must_change_password,
+                         register_id=session.register_id,session_id=session.id,session_open=session.status=='open',
+                         named_shift_verified=bool((session.shift_name or '').strip()),now=datetime.now(UTC))
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc)) from exc
+    if policy.tender_accounts.get('cash') and policy.tender_accounts['cash']!=session.register.accounting_financial_account_id:
+        raise HTTPException(409,'The assigned drawer mapping changed. Ask the owner to review it.')
+    return policy,session
+
+
+def order_projection(snapshot,db):
+    keys=('id','order_no','register_id','register_name','register_session_id','cashier_name','business_date',
+          'status','order_type','created_at','subtotal_amount','discount_amount','tax_amount',
+          'service_charge_amount','total_amount','paid_amount','settled_amount','settlement_state','balance_due')
+    result={key:snapshot.get(key) for key in keys}
+    result['lines']=[{key:line.get(key) for key in ('id','catalog_item_id','item_name_snapshot','quantity','unit_price','line_total')}
+                     for line in snapshot.get('lines',[])]
+    result['payment_breakdown']=[{key:payment.get(key) for key in ('tender_type','amount_applied','amount_received','change_given','reference_no','settlement_state')}
+                                 for payment in snapshot.get('payment_breakdown',[])]
+    if snapshot.get('status')=='paid':
+        result['receipt_profile']=public_receipt_profile(setting_json(db,'receipt_profile',default={}))
+    return result
+
+
+def scoped_order(db,order_id,user,session,*,lock=False):
+    query=db.query(PosOrder).filter_by(id=order_id,source_channel=SOURCE,cashier_user_id=user.id,
+                                      register_session_id=session.id,register_id=session.register_id)
+    if lock:
+        query=query.with_for_update().populate_existing()
+    order=query.first()
+    if not order:
+        raise HTTPException(404,'Order not found in your assigned after-hours shift.')
+    return order
+
+
+@router.get('/menu')
+def sales_menu(db:Session=Depends(get_db),user=Depends(get_current_user)):
+    policy,session=sale_scope(db,user)
+    return {'shift':session.shift_name,'register':session.register.name,
+            'items':[{'id':i.id,'name':i.display_name,'category':i.category_name,'price':str(i.price)}
+                     for i in item_choices(db).filter(CatalogItem.id.in_(policy.item_ids)).all()],
+            'tenders':list(policy.tender_accounts)}
+
+
+@router.post('/orders')
+def create_sale(payload:SaleRequest,db:Session=Depends(get_db),user=Depends(get_current_user)):
+    policy,session=sale_scope(db,user,lock=True)
+    try:
+        policy.validate_items(payload)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc)) from exc
+    canonical=OrderCreate(register_session_id=session.id,client_request_id=str(payload.client_request_id),
+                          order_type='takeout',source_channel=SOURCE,service_area='After Hours',
+                          lines=[OrderLineCreate(catalog_item_id=line.catalog_item_id,quantity=line.quantity) for line in payload.lines])
+    try:
+        replay=find_order_creation_replay(db,canonical,user.id)
+    except OrderCreateReplayConflict as exc:
+        raise HTTPException(409,str(exc)) from exc
+    if replay is not None:
+        return order_projection(replay,db)
+    ids={line.catalog_item_id for line in payload.lines}
+    if ids!={item.id for item in item_choices(db).filter(CatalogItem.id.in_(ids)).with_for_update().all()}:
+        raise HTTPException(409,'An approved menu item is unavailable.')
+    # Use the ordinary create orchestration (including its actor-bound replay
+    # key and canonical pricing), but do not expose generic order permissions.
+    return order_projection(add_order(canonical,db,user),db)
+
+
+@router.get('/orders/{order_id}')
+def read_sale(order_id:int,db:Session=Depends(get_db),user=Depends(get_current_user)):
+    _policy,session=sale_scope(db,user)
+    scoped_order(db,order_id,user,session)
+    return order_projection(get_order(db,order_id),db)
+
+
+@router.post('/orders/{order_id}/pay')
+def pay_sale(order_id:int,payload:SalePayment,db:Session=Depends(get_db),user=Depends(get_current_user)):
+    policy,session=sale_scope(db,user,lock=True)
+    order=scoped_order(db,order_id,user,session,lock=True)
+    try:
+        account_id=policy.receiving_account(payload.tender)
+    except PermissionError as exc:
+        raise HTTPException(403,str(exc)) from exc
+    reference=(payload.reference or '').strip() or None
+    if order.status=='paid':
+        # An identical retry returns the already committed receipt without any
+        # new tender, cash movement, accounting or Inventory outbox record.
+        payments=order.payments
+        if (len(payments)!=1 or payments[0].tender_type!=payload.tender
+                or Decimal(str(payments[0].amount_received))!=payload.amount_received
+                or (payments[0].reference_no or None)!=reference
+                or payments[0].accounting_financial_account_id!=account_id):
+            raise HTTPException(409,'This sale already has a different recorded payment.')
+        return order_projection(get_order(db,order_id),db)
+    if (order.order_type!='takeout' or order.discount_amount!=0 or not order.lines or
+            any(line.catalog_item_id not in policy.item_ids or line.discount_amount!=0 or line.note
+                or line.quantity<1 or line.quantity!=line.quantity.to_integral_value() for line in order.lines)):
+        raise HTTPException(409,'Order no longer matches the restricted sale policy. Ask the owner to review it.')
+    if order.status!='draft':
+        raise HTTPException(409,'This after-hours sale cannot be paid.')
+    canonical=OrderPayPayload(payments=[OrderPaymentCreate(tender_type=payload.tender,
+        amount_applied=order.total_amount,amount_received=payload.amount_received,
+        reference_no=reference,accounting_financial_account_id=account_id)])
+    # Ordinary settlement owns the transaction, cash movements, audit, receipt
+    # state and all outbox messages. No parallel sale system is introduced.
+    return order_projection(settle_order(order_id,canonical,db,user),db)
