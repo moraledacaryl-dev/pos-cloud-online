@@ -7,6 +7,7 @@ const catalog = [
   ['Garden Lemonade', 'Drinks', 125], ['Iced Café Latte', 'Coffee', 145],
   ['Banana French Toast', 'Breakfast', 175], ['Fudgy Brownie', 'Dessert', 85],
   ['Pork Sisig', 'Mains', 235], ['Classic Pancakes', 'Breakfast', 159],
+  ['Family sharing platter with grilled vegetables and house-made calamansi dressing', 'Mains', 12500],
 ].map(([name, category, price], index) => ({
   id: 71 + index, external_sku_id: `TEST-${index}`, menu_item_name: name,
   display_name: name, sku_code: `TEST-${index}`, category_name: category,
@@ -17,6 +18,7 @@ for (const [name, width, height, compact] of [
   ['phone', 390, 844, true],
   ['iPad portrait', 768, 1024, true],
   ['iPad landscape', 1024, 768, false],
+  ['desktop at 125% effective viewport', 1536, 864, false],
 ]) {
   test(`POS order entry on ${name}: one checkout and no overflow`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -39,8 +41,8 @@ for (const [name, width, height, compact] of [
         '/api/catalog/items': catalog,
         '/api/registers': [{ id: 1, name: 'Training register', code: 'TEST', default_order_type: 'dine_in' }],
         '/api/register-sessions': [{
-          id: 1, register_id: 1, register_name: 'Training register',
-          session_code: 'TEST-SHIFT', business_date: todayISO(), status: 'open',
+          id: 1, register_id: 1, register_name: 'Training register with a deliberately long label',
+          session_code: 'TEST-SHIFT-2026-12-27-LONG-CODE', business_date: todayISO(), status: 'open',
         }],
         '/api/system-settings/table-layout': {},
         '/api/system-settings/receipt-profile': {},
@@ -55,6 +57,14 @@ for (const [name, width, height, compact] of [
     const cart = page.locator('#order-cart-panel');
     const review = page.getByRole('button', { name: /^Review order/ });
     await expect(catalogPanel).toBeVisible();
+    const terminalStatus = page.getByRole('group', { name: 'Terminal status' });
+    await expect(terminalStatus).toBeVisible();
+    await expect(terminalStatus).toContainText('Training register with a deliberately long label');
+    await expect(terminalStatus).toContainText('TEST-SHIFT-2026-12-27-LONG-CODE');
+    await expect(terminalStatus.getByText('Online', { exact: true })).toBeVisible();
+    const statusBox = await terminalStatus.boundingBox();
+    expect(statusBox.x).toBeGreaterThanOrEqual(0);
+    expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(width);
     const dishTitles = await catalogPanel.locator('.item-card-body > strong').evaluateAll(
       (titles) => titles.map((title) => ({
         fullHeight: title.scrollHeight,
@@ -90,6 +100,11 @@ for (const [name, width, height, compact] of [
       await expect(review).toHaveText(/3 items.*₱595\.00/);
       await review.click();
     }
+    const tools = page.locator('.order-more-menu summary');
+    await tools.click();
+    await expect(page.getByRole('button', { name: 'Assign / Change Table' })).toBeVisible();
+    await tools.click();
+    await expect(terminalStatus).toBeVisible();
     await cart.getByRole('button', { name: 'Hold order' }).click();
     const assignment = page.getByRole('dialog', { name: 'Assign table' });
     await expect(assignment).toBeVisible();
