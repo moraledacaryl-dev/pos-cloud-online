@@ -11,7 +11,18 @@ from sqlalchemy.pool import StaticPool
 from app.api import after_hours
 from app.api.deps import get_current_user
 from app.db.database import Base, get_db
-from app.models.entities import AuditLog, CashMovement, CatalogItem, Outlet, PosOrder, PosOrderPayment, Register, RegisterSession, SyncOutboxEvent, User
+from app.models.entities import (
+    AuditLog,
+    CashMovement,
+    CatalogItem,
+    Outlet,
+    PosOrder,
+    PosOrderPayment,
+    Register,
+    RegisterSession,
+    SyncOutboxEvent,
+    User,
+)
 from app.models.staff_identity import PosUserStaffLink, StaffIdentity
 from app.services.pos_service import today_iso
 
