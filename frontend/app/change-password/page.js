@@ -1,8 +1,10 @@
 'use client';
 
+import { workDestination } from '../../lib/workReturn.mjs';
+import { ROUTE_ITEMS, defaultRouteForUser, routeCanAccess } from '../../lib/routes';
 import { useState } from 'react';
 import { changePassword, logoutSession } from '../../lib/api';
-import { defaultRouteForUser } from '../../lib/routes';
+
 
 export default function ChangePasswordPage() {
   const [form, setForm] = useState({ current_password: '', new_password: '', confirm: '' });
@@ -20,7 +22,7 @@ export default function ChangePasswordPage() {
     setBusy(true);
     try {
       const result = await changePassword({ current_password: form.current_password, new_password: form.new_password });
-      window.location.replace(defaultRouteForUser(result.user));
+      window.location.replace(workDestination(result.user, window.location.search, ROUTE_ITEMS, routeCanAccess, defaultRouteForUser));
     } catch (e) {
       setError(e.message || 'Could not change the password. Please try again.');
       setBusy(false);
