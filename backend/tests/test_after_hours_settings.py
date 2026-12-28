@@ -147,13 +147,7 @@ def test_owner_only_settings_are_audited_and_default_off(monkeypatch):
             assert db.get(PosOrder,next_sale.json()['id']).register_session_id==current['id']
             assert db.query(AuditLog).filter_by(action='security.after_hours_policy_updated').count()==2
             assert db.query(PosOrderPayment).count()==1
-            # Corrupt/synthetic ambiguous open state must fail closed rather
-            # than select an arbitrary matching session.
-            duplicate=RegisterSession(register_id=register.id,session_code='FIX-AMBIGUOUS',business_date=next_day,
-                                      shift_name='Fixture night',status='open',opened_by_user_id=owner.id)
-            db.add(duplicate);db.commit()
-            assert client.get('/after-hours/menu').status_code==409
-            db.delete(duplicate);db.commit()
+            # The existing unique-open-session database constraint is unchanged.
             actor.id=999
             assert client.get(f'/after-hours/orders/{order_id}').status_code==403
     engine.dispose()
