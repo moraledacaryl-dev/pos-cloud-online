@@ -19,7 +19,7 @@ for (const [width, height] of [[1180, 820], [820, 1180]]) {
       return route.fulfill({ json: [] });
     });
     await page.goto('/pos');
-    await expect(page).toHaveURL(/\/change-password$/);
+    await expect(page).toHaveURL(/\/change-password\?next=%2Fpos$/);
     await expect(page.getByRole('heading', { name: 'Change your temporary password' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Point of Sale' })).toHaveCount(0);
     await expect(page.locator('body')).toHaveJSProperty('scrollWidth', width);

@@ -75,3 +75,14 @@ test('first sign-in returns to the requested restricted workflow',async ({page})
   await expect(page).toHaveURL(/\/reception-breakfast$/);
   await expect(page.getByText('No saved included breakfasts for today.')).toBeVisible();
 });
+
+test('a session that expires mid-task returns to the original page without a submission', async ({page}) => {
+  const state = await fixture(page);
+  await page.goto('/reception-breakfast');
+  await expect(page.getByText('No saved included breakfasts for today.')).toBeVisible();
+  state.signed = false;
+  await page.route('**/api/reception-breakfast/plans', route => route.fulfill({status:401,json:{}}));
+  await page.getByRole('button',{name:'Refresh plans'}).click();
+  await expect(page).toHaveURL(/\/login\?next=%2Freception-breakfast$/);
+  expect(state.calls.every(([,method])=>method==='GET')).toBe(true);
+});
