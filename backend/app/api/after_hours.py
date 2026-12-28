@@ -120,11 +120,8 @@ async def save_settings(payload:PolicyUpdate,db:Session=Depends(get_db),user=Dep
     if policy.tender_accounts.get('cash') and (not register or
             register.accounting_financial_account_id!=policy.tender_accounts['cash']):
         raise HTTPException(422,'Cash must use the selected register’s verified drawer mapping.')
-    if policy.shift_session_id:
-        session=db.get(RegisterSession,policy.shift_session_id)
-        if (not session or session.register_id!=policy.register_id or session.status!='open'
-                or session.business_date!=today_iso() or not (session.shift_name or '').strip()):
-            raise HTTPException(422,'Select the current named open shift for that register.')
+    # Approval is for a recurring exact shift label, not a particular session.
+    # Actual current session and drawer custody are checked on every sale.
     after=policy.model_dump(mode='json')
     if before==after:
         return {'policy':after,'revision':revision(row),'runtime_enabled':runtime_enabled()}
@@ -156,16 +153,21 @@ def sale_scope(db,user,*,lock=False):
     policy=parse_policy(policy_row(db,lock=lock))
     if not policy.enabled or user.id not in policy.user_ids:
         raise HTTPException(403,'After-hours access is not active.')
-    query=db.query(RegisterSession).filter_by(id=policy.shift_session_id)
+    # Check ALL open sessions for this register, including stale ones. A stale,
+    # missing, ambiguous or differently named session never becomes a new sale.
+    query=db.query(RegisterSession).filter_by(register_id=policy.register_id,status='open').order_by(RegisterSession.id)
     if lock:
         query=query.with_for_update().populate_existing()
-    session=query.first()
-    if not session or session.business_date!=today_iso() or not session.register or not session.register.is_active:
-        raise HTTPException(409,'The assigned shift is no longer available. Ask the owner to review it.')
+    sessions=query.limit(2).all()
+    if len(sessions)!=1:
+        raise HTTPException(409,'No unique open after-hours shift. Ask the authorized cashier or manager to check drawer custody and open the correct shift.')
+    session=sessions[0]
+    if (session.business_date!=today_iso() or session.shift_name!=policy.shift_name
+            or not session.opened_by_user_id or not session.register or not session.register.is_active):
+        raise HTTPException(409,'Current named shift is unavailable. Ask the authorized cashier or manager to close and reconcile the previous shift and open today’s approved shift.')
     try:
         policy.authorize(user_id=user.id,active=user.is_active,must_change_password=user.must_change_password,
-                         register_id=session.register_id,session_id=session.id,session_open=session.status=='open',
-                         named_shift_verified=bool((session.shift_name or '').strip()),now=datetime.now(UTC))
+                         register_id=session.register_id,shift_name=session.shift_name,session_open=session.status=='open',now=datetime.now(UTC))
     except PermissionError as exc:
         raise HTTPException(403,str(exc)) from exc
     if policy.tender_accounts.get('cash') and policy.tender_accounts['cash']!=session.register.accounting_financial_account_id:
@@ -203,7 +205,7 @@ def scoped_order(db,order_id,user,session,*,lock=False):
 @router.get('/menu')
 def sales_menu(db:Session=Depends(get_db),user=Depends(get_current_user)):
     policy,session=sale_scope(db,user)
-    return {'shift':session.shift_name,'register':session.register.name,
+    return {'shift':session.shift_name,'register':session.register.name,'session_id':session.id,'business_date':session.business_date,
             'items':[{'id':i.id,'name':i.display_name,'category':i.category_name,'price':str(i.price)}
                      for i in item_choices(db).filter(CatalogItem.id.in_(policy.item_ids)).all()],
             'tenders':list(policy.tender_accounts)}
@@ -212,6 +214,8 @@ def sales_menu(db:Session=Depends(get_db),user=Depends(get_current_user)):
 @router.post('/orders')
 def create_sale(payload:SaleRequest,db:Session=Depends(get_db),user=Depends(get_current_user)):
     policy,session=sale_scope(db,user,lock=True)
+    if payload.expected_session_id!=session.id:
+        raise HTTPException(409,'The shift changed. Do not submit the saved sale again; ask the authorized cashier or manager to reconcile it.')
     try:
         policy.validate_items(payload)
     except PermissionError as exc:
