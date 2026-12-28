@@ -1,7 +1,9 @@
 'use client';
 
+import { taskRequest } from '../../lib/posTask';
+
 import { useEffect, useRef, useState } from 'react';
-import { logoutSession, request } from '../../lib/api';
+import { logoutSession } from '../../lib/api';
 import { useCurrentUser } from '../../lib/useCurrentUser';
 
 const drinks = { brewed_coffee: 'Brewed coffee', sikwate: 'Sikwate' };
@@ -22,7 +24,7 @@ function Workspace({ user }) {
   async function load() {
     setData(null); setStatus('Loading'); setError(''); setSelected([]);
     try {
-      const next = await request('/reception-breakfast/plans');
+      const next = await taskRequest(user, '/reception-breakfast/plans');
       const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
       setPending(saved);
       setRoomId(current => next.rooms.some(room => String(room.booking_id) === current) ? current : '');
@@ -46,7 +48,7 @@ function Workspace({ user }) {
       };
       if (!body.choices.length) return;
       sessionStorage.setItem(storageKey, JSON.stringify(body)); setPending(body);
-      const result = await request('/reception-breakfast/send', { method: 'POST', body: JSON.stringify(body) });
+      const result = await taskRequest(user, '/reception-breakfast/send', { method: 'POST', body: JSON.stringify(body) });
       sessionStorage.removeItem(storageKey); setPending(null);
       setSent('Order sent · ' + result.order_no);
       await load();
@@ -58,7 +60,7 @@ function Workspace({ user }) {
   }
   return <div className="stack">
     <section className="section stack">
-      <h1>Reception breakfast</h1>
+      <h1>Reception breakfast</h1><strong>{user.full_name || user.username}</strong>
       <p className="muted">Send saved included breakfast choices to the kitchen and drink station. Additional meals and paid add-ons go through the cashier.</p>
       {data && <p>{data.service_date} · {data.shift}</p>}
       <p role="status">{status}</p>
@@ -85,7 +87,7 @@ function Workspace({ user }) {
         <button className="primary" disabled={busy || !selected.length || !room} onClick={send}>{busy ? 'Sending…' : 'Send selected breakfasts'}</button>
       </>}
     </section>}
-    <div className="row wrap"><p className="muted">Return to Operations by switching to the original tab.</p>
+    <div className="row wrap"><a className="button-link secondary" href="/account">My POS tasks</a>
       <button className="secondary" disabled={busy} onClick={async () => { try { await logoutSession(); } finally { window.location.replace('/login'); } }}>Sign out of POS</button>
     </div>
   </div>;

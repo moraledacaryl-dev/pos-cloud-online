@@ -150,7 +150,11 @@ def sale_scope(db,user,*,lock=False):
         raise HTTPException(403,'After-hours access is not active.')
     if not staff_choices(db).filter(User.id==user.id).first():
         raise HTTPException(403,'After-hours access requires an active named employee.')
-    policy=parse_policy(policy_row(db,lock=lock))
+    try:
+        policy=parse_policy(policy_row(db,lock=lock))
+    except HTTPException as exc:
+        # No reviewed assignment can be inferred from unreadable owner settings.
+        raise HTTPException(403,'After-hours access is not active.') from exc
     if not policy.enabled or user.id not in policy.user_ids:
         raise HTTPException(403,'After-hours access is not active.')
     # Check ALL open sessions for this register, including stale ones. A stale,

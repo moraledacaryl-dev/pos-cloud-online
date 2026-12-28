@@ -6,7 +6,8 @@ import { usePathname } from 'next/navigation';
 import { logoutSession } from '../lib/api';
 import { clearLastReceipt } from '../lib/receipt';
 import { useCurrentUser } from '../lib/useCurrentUser';
-import { defaultRouteForUser, getRouteMeta, normalizeRoutePath, routeCanAccess } from '../lib/routes';
+import { authUrl, workDestination } from '../lib/workReturn.mjs';
+import { ROUTE_ITEMS, defaultRouteForUser, getRouteMeta, normalizeRoutePath, routeCanAccess } from '../lib/routes';
 
 export default function RouteGuard({ children }) {
   const pathname = usePathname();
@@ -23,19 +24,18 @@ export default function RouteGuard({ children }) {
 
   useEffect(() => {
     if (!loaded || !needsChange || isPasswordChange) return;
-    window.location.replace('/change-password');
+    window.location.replace(authUrl('/change-password', window.location, ROUTE_ITEMS));
   }, [isPasswordChange, loaded, needsChange]);
 
   useEffect(() => {
     if (isPublic || !loaded || user) return;
-    const next = normalized && normalized !== '/' ? `?next=${encodeURIComponent(normalized)}` : '';
-    window.location.replace(`/login${next}`);
+    window.location.replace(authUrl('/login', window.location, ROUTE_ITEMS));
   }, [isPublic, loaded, normalized, user]);
 
   useEffect(() => {
     if (!isLogin || !loaded || !user) return;
     if (needsChange) return;
-    const target = defaultRouteForUser(user);
+    const target = workDestination(user, window.location.search, ROUTE_ITEMS, routeCanAccess, defaultRouteForUser);
     if (target && target !== '/login') window.location.replace(target);
   }, [isLogin, loaded, needsChange, user]);
 

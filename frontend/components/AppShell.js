@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useCurrentUser } from '../lib/useCurrentUser';
 import Header from './Header';
+import TaskBoundary from './TaskBoundary';
 import RouteGuard from './RouteGuard';
 import Sidebar from './Sidebar';
 import SyncHealthBanner from './SyncHealthBanner';
-import { getRouteTitle } from '../lib/routes';
+import { authUrl } from '../lib/workReturn.mjs';
+import { ROUTE_ITEMS, getRouteTitle } from '../lib/routes';
 
 const STANDALONE_ROUTES = new Set(['/login', '/customer-display', '/change-password']);
 const TERMINAL_ROUTES = new Set(['/pos']);
@@ -26,8 +28,7 @@ export default function AppShell({ children }) {
 
   useEffect(() => {
     if (isStandalone || !loaded || user) return;
-    const next = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : '';
-    window.location.replace(`/login${next}`);
+    window.location.replace(authUrl('/login', window.location, ROUTE_ITEMS));
   }, [isStandalone, loaded, pathname, user]);
 
   useEffect(() => {
@@ -121,8 +122,8 @@ export default function AppShell({ children }) {
 
   // Restricted direct-entry lane uses the same authentication guard without
   // the general cashier sidebar, global actions or sync controls.
-  if (['/after-hours', '/reception-breakfast'].includes(pathname)) {
-    return <div className="app-shell standalone-shell"><main className="main standalone-main"><RouteGuard>{children}</RouteGuard></main></div>;
+  if (['/after-hours', '/reception-breakfast'].includes(pathname) || (pathname === '/account' && user?.role === 'staff')) {
+    return <div className="app-shell standalone-shell"><main className="main standalone-main"><RouteGuard><TaskBoundary user={user}>{children}</TaskBoundary></RouteGuard></main></div>;
   }
 
   const ContentElement = isStandalone ? 'div' : 'main';

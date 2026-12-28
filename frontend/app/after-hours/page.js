@@ -1,7 +1,9 @@
 'use client';
 
+import { taskRequest } from '../../lib/posTask';
+
 import {useEffect,useRef,useState} from 'react';
-import {logoutSession,request} from '../../lib/api';
+import {logoutSession} from '../../lib/api';
 import {money,printReceipt} from '../../lib/receipt';
 import {useCurrentUser} from '../../lib/useCurrentUser';
 
@@ -17,7 +19,7 @@ function Workspace({user}){
   async function load(){
     setStatus('Loading');setMenu(null);setBlocked(false);setError('');
     try{
-      const next=await request('/after-hours/menu');
+      const next=await taskRequest(user, '/after-hours/menu');
       let saved=JSON.parse(sessionStorage.getItem(key)||'null');
       if(saved&&saved.session_id!==next.session_id){
         if(saved.confirmed_paid===true){sessionStorage.removeItem(key);saved=null;setOrder(null);setPending(null);setCart({});}
@@ -29,7 +31,7 @@ function Workspace({user}){
       }
       setMenu(next);setTender(next.tenders[0]||'');
       if(saved?.order_id){
-        const row=await request('/after-hours/orders/'+saved.order_id);setOrder(row);setReceived(String(row.total_amount));
+        const row=await taskRequest(user, '/after-hours/orders/'+saved.order_id);setOrder(row);setReceived(String(row.total_amount));
         if(row.status==='paid')persist({order_id:row.id,session_id:next.session_id,confirmed_paid:true});
       }else if(saved?.pending)setPending(saved.pending);
       setStatus('Ready');
@@ -44,7 +46,7 @@ function Workspace({user}){
       const body=pending||{client_request_id:crypto.randomUUID(),expected_session_id:menu.session_id,lines:Object.entries(cart).filter(([,q])=>q>0).map(([id,q])=>({catalog_item_id:Number(id),quantity:q}))};
       if(!body.lines.length)return;
       persist({pending:body,session_id:menu.session_id});setPending(body);
-      const row=await request('/after-hours/orders',{method:'POST',body:JSON.stringify(body)});
+      const row=await taskRequest(user, '/after-hours/orders',{method:'POST',body:JSON.stringify(body)});
       persist({order_id:row.id,session_id:menu.session_id,confirmed_paid:row.status==='paid'});setOrder(row);setPending(null);setReceived(String(row.total_amount));
     }catch(e){setError((e.message||'Sale could not be saved.')+' Retry the same saved request; do not start another sale.');}
     finally{working.current=false;setBusy(false);}
@@ -53,18 +55,18 @@ function Workspace({user}){
     if(working.current||!order||!tender||!menu||blocked)return;
     working.current=true;setBusy(true);setError('');
     try{
-      const row=await request('/after-hours/orders/'+order.id+'/pay',{method:'POST',body:JSON.stringify({tender,amount_received:received,reference:reference.trim()||null})});
+      const row=await taskRequest(user, '/after-hours/orders/'+order.id+'/pay',{method:'POST',body:JSON.stringify({tender,amount_received:received,reference:reference.trim()||null})});
       setOrder(row);
       if(row.status==='paid')persist({order_id:row.id,session_id:menu.session_id,confirmed_paid:true});
     }catch(e){
-      const latest=await request('/after-hours/orders/'+order.id).catch(()=>null);
+      const latest=await taskRequest(user, '/after-hours/orders/'+order.id).catch(()=>null);
       if(latest?.status==='paid'){setOrder(latest);persist({order_id:latest.id,session_id:menu.session_id,confirmed_paid:true});}
       else setError((e.message||'Payment could not be saved.')+' Check the same order before retrying.');
     }finally{working.current=false;setBusy(false);}
   }
   function reset(){if(order?.status!=='paid')return;sessionStorage.removeItem(key);setOrder(null);setPending(null);setCart({});setReference('');setReceived('');setError('');void load();}
   return <div className="stack">
-    <section className="section"><h1>After-hours sales</h1><p className="muted">{menu?menu.register+' · '+menu.shift+' · '+menu.business_date:'Named shift only'}</p>
+    <section className="section"><h1>After-hours sales</h1><strong>{user.full_name || user.username}</strong><p className="muted">{menu?menu.register+' · '+menu.shift+' · '+menu.business_date:'Named shift only'}</p>
       <p role="status">{status}</p>{error&&<p role="alert" className="error-text">{error}</p>}
       <button className="secondary" disabled={busy} onClick={load}>Refresh shift</button>
     </section>
@@ -82,7 +84,7 @@ function Workspace({user}){
       {menu.items.filter(i=>!query||[i.name,i.category].join(' ').toLowerCase().includes(query.toLowerCase())).map(item=><div className="card row wrap" key={item.id}><div><strong>{item.name}</strong><p className="muted">{money(item.price)}</p></div><div className="row"><button aria-label={'Remove '+item.name} disabled={!cart[item.id]||busy} onClick={()=>quantity(item.id,-1)}>−</button><span>{cart[item.id]||0}</span><button aria-label={'Add '+item.name} disabled={busy} onClick={()=>quantity(item.id,1)}>+</button></div></div>)}
       <button className="primary" disabled={busy||!Object.values(cart).some(q=>q>0)} onClick={create}>{busy?'Saving…':'Review sale and confirmed total'}</button>
     </section>}
-    <div className="row wrap"><p className="muted">Return to Operations by switching to the original tab.</p><button className="secondary" type="button" disabled={busy} onClick={async()=>{try{await logoutSession();}finally{window.location.replace('/login');}}}>Sign out of POS</button></div>
+    <div className="row wrap"><a className="button-link secondary" href="/account">My POS tasks</a><button className="secondary" type="button" disabled={busy} onClick={async()=>{try{await logoutSession();}finally{window.location.replace('/login');}}}>Sign out of POS</button></div>
   </div>;
 }
 

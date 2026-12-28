@@ -90,7 +90,11 @@ function redirectPasswordChange(res, data) {
     // An already-open terminal may contain unsent local work. It will lock
     // operations and save that cart before navigating to sign-in.
     if (window.location.pathname === '/pos') window.dispatchEvent(new Event('pos:auth-recovery-required'));
-    else window.location.replace('/change-password');
+    else {
+      const { pathname, search } = window.location;
+      const next = pathname === '/change-password' || pathname === '/login' ? '' : pathname + search;
+      window.location.replace('/change-password' + (next ? '?next=' + encodeURIComponent(next) : ''));
+    }
   }
 }
 
