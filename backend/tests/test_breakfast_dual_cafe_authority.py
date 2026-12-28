@@ -154,3 +154,32 @@ def test_full_combo_preparation_and_workspace_follow_settings(authority, monkeyp
     db.commit()
     assert prep.roles(db,user) == (True,False)
     assert 'pos.use' not in get_user_permission_keys(db,user)
+
+
+def test_combined_ticket_shortcuts_follow_each_workspace_and_named_denial(authority):
+    from app.api.auth import me
+
+    db, user, _ = authority
+    user.role = 'kitchen_barista'
+    user.must_change_password = False
+    db.commit()
+    assert me(user, db)['ticket_stations'] == ['kitchen', 'cafe']
+    barista = SystemSetting(key='operational_role_access.barista',
+                            value_json=json.dumps(dict(tickets=False, terminal=True, recipes=True)))
+    db.add(barista)
+    db.commit()
+    assert me(user, db)['ticket_stations'] == ['kitchen']
+    barista.value_json = json.dumps(dict(tickets=True, terminal=True, recipes=True))
+    db.add(SystemSetting(key='operational_role_access.kitchen',
+                         value_json=json.dumps(dict(tickets=False, terminal=False, recipes=True))))
+    db.commit()
+    assert me(user, db)['ticket_stations'] == ['cafe']
+    user.must_change_password = True
+    db.commit()
+    assert me(user, db)['ticket_stations'] == []
+    user.must_change_password = False
+    permission = db.query(Permission).filter_by(key='kitchen.view').one()
+    db.add(UserPermissionOverride(user_id=user.id, permission_id=permission.id, is_allowed=False))
+    db.commit()
+    payload = me(user, db)
+    assert 'kitchen.view' not in payload['permissions'] and payload['ticket_stations'] == []

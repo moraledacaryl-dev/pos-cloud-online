@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 
+from app.api.after_hours import router as after_hours_router
 from app.api.approvals import router as approvals_router
 from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
@@ -9,7 +10,10 @@ from app.api.catalog import router as catalog_router
 from app.api.customer_display import router as customer_display_router
 from app.api.dashboard import router as dashboard_router
 from app.api.kitchen import router as kitchen_router
+from app.api.my_work import router as my_work_router
+from app.api.my_work import same_operator
 from app.api.orders import router as orders_router
+from app.api.reception_breakfast import router as reception_breakfast_router
 from app.api.reception_summary import router as reception_summary_router
 from app.api.recipes import router as recipes_router
 from app.api.registers import router as registers_router
@@ -23,6 +27,9 @@ from app.api.system_settings import router as system_settings_router
 from app.services.browser_auth import validate_browser_csrf
 
 api_router = APIRouter(dependencies=[Depends(validate_browser_csrf)])
+api_router.include_router(my_work_router, tags=['my-work'])
+api_router.include_router(reception_breakfast_router, dependencies=[Depends(same_operator)], prefix='/reception-breakfast', tags=['reception-breakfast'])
+api_router.include_router(after_hours_router, dependencies=[Depends(same_operator)], prefix='/after-hours', tags=['after-hours'])
 api_router.include_router(auth_router, prefix='/auth', tags=['auth'])
 api_router.include_router(dashboard_router, prefix='/dashboard', tags=['dashboard'])
 api_router.include_router(customer_display_router, prefix='/customer-display', tags=['customer-display'])

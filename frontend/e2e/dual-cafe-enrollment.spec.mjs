@@ -79,13 +79,16 @@ test('login-only staff sees account page and no POS checkout', async ({ page }) 
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url());
     return route.fulfill({ json: {
+      '/api/my-work': {tasks: []},
       '/api/auth/me': {id: 28, username: 'synthetic-worker', role: 'staff', permissions: []},
       '/api/sync/status': {database:{ok:true},accounting_api:{ok:true}},
     }[pathname] ?? [] });
   });
   await page.goto('/login');
   await expect(page).toHaveURL(/\/account$/);
-  await expect(page.getByText('Your login is ready.')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'My POS tasks'})).toBeVisible();
+  await expect(page.getByText('No tasks available')).toBeVisible();
+  await expect(page.getByRole('link',{name:/Reception breakfast|After-hours sales/})).toHaveCount(0);
   await expect(page.getByRole('link',{name:'POS',exact:true})).toHaveCount(0);
   await page.goto('/pos');
   await expect(page.getByRole('heading',{name:'Access Restricted'})).toBeVisible();

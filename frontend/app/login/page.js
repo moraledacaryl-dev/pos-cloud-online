@@ -1,5 +1,7 @@
 'use client';
 
+import { workDestination } from '../../lib/workReturn.mjs';
+import { ROUTE_ITEMS, defaultRouteForUser, routeCanAccess } from '../../lib/routes';
 import { useState } from 'react';
 import { bootstrap, login } from '../../lib/api';
 
@@ -24,17 +26,8 @@ export default function LoginPage() {
     setError(''); setNotice(''); setLoading(true);
     try {
       const result = await login(form);
-      if (result?.user?.must_change_password) {
-        window.location.replace('/change-password');
-        return;
-      }
-      if (String(result?.user?.role || '').trim().toLowerCase() === 'staff') {
-        window.location.replace('/account');
-        return;
-      }
-      const searchParams = new URLSearchParams(window.location.search);
-      const next = searchParams.get('next') || '/dashboard';
-      window.location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
+      const landing = user => routeCanAccess(user, '/dashboard') ? '/dashboard' : defaultRouteForUser(user);
+      window.location.replace(workDestination(result.user, window.location.search, ROUTE_ITEMS, routeCanAccess, landing));
     } catch (e) { setError(e.message || 'Invalid username or password.'); }
     finally { setLoading(false); }
   }
