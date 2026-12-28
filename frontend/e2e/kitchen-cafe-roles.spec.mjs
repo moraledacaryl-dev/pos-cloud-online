@@ -186,3 +186,27 @@ for (const [role, width, height, routePath, defaultStation, defaultView] of [
     expect(writes).toEqual([]);
   });
 }
+
+for (const stations of [['kitchen'], ['cafe'], ['kitchen','cafe'], []]) {
+  test('dual terminal links match assigned stations '+(stations.join('+')||'none'), async ({page})=>{
+    await page.setViewportSize({width:1024,height:768});
+    await page.route('**/api/**', route=>{
+      const { pathname } = new URL(route.request().url());
+      return route.fulfill({json: {
+        '/api/auth/me': {id:22, username:'fictional-dual', role:'kitchen_barista',
+          permissions: ROLE_PERMISSION_FALLBACKS.cafe, ticket_stations:stations},
+        '/api/sync/status': { database:{ok:true}, accounting_api:{ok:true} },
+      }[pathname] ?? []});
+    });
+    await page.goto('/pos');
+    await expect(page.getByRole('heading',{name:'Open a Session'})).toBeVisible();
+    for (const [station,label] of [['kitchen',/Kitchen tickets/],['cafe',/Café tickets/]]) {
+      const link=page.getByRole('link',{name:label});
+      if (stations.includes(station)) {
+        await expect(link).toBeVisible();
+        await expect(link).toHaveAttribute('href','/kitchen?station='+station);
+      } else await expect(link).toHaveCount(0);
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
+  });
+}
