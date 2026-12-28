@@ -113,3 +113,25 @@ for (const [path, ready] of [['/after-hours','Available items'], ['/reception-br
     expect(state.calls.every(([,method])=>method==='GET')).toBe(true);
   });
 }
+
+
+test('My POS tasks stay locked after failed sign out and focus recheck', async ({page}) => {
+  const state = await fixture(page);
+  state.logoutFailure = true;
+  await page.goto('/account');
+  await expect(page.getByRole('link',{name:/Reception breakfast/})).toBeVisible();
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();
+  await expect(page.getByRole('alert').filter({hasText:'Sign out failed. Do not hand over this device.'})).toBeVisible();
+  await expect(page.getByRole('link',{name:/Reception breakfast/})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Refresh tasks'})).toHaveCount(0);
+  const before = state.calls.filter(([path])=>path==='/api/my-work').length;
+  await page.evaluate(()=>window.dispatchEvent(new Event('pos:tasks-recheck')));
+  await expect(page.getByRole('button',{name:'Try signing out again'})).toBeVisible();
+  expect(state.calls.filter(([path])=>path==='/api/my-work').length).toBe(before);
+  state.logoutFailure = false;
+  await page.getByRole('button',{name:'Try signing out again'}).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(state.signed).toBe(false);
+  expect(state.logoutAttempts).toBe(2);
+  expect(state.calls.every(([,method])=>method==='GET')).toBe(true);
+});
