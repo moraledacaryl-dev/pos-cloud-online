@@ -19,7 +19,7 @@ async function fixture(page) {
     if (pathname === '/api/auth/refresh') return route.fulfill({status:401,json:{}});
     state.calls.push([pathname,request.method(),request.headers()['x-pos-operator']]);
     if (pathname === '/api/my-work') return route.fulfill({status:state.outage ? 503 : 200,json:{tasks:state.tasks}});
-    if (pathname === '/api/reception-breakfast/plans') return route.fulfill({json:{service_date:'2026-12-28',shift:'Morning',rooms:[]}});
+    if (pathname === '/api/reception-breakfast/plans') return route.fulfill({json:{service_date:'2026-12-28',shift:'Morning',session_id:12,rooms:[]}});
     if (pathname === '/api/after-hours/menu') return route.fulfill({json:{register:'Café',shift:'Night',session_id:12,business_date:'2026-12-28',items:[],tenders:['cash']}});
     return route.fulfill({status:404,json:{}});
   });
