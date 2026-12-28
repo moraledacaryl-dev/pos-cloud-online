@@ -214,7 +214,16 @@ def force_logout_user(user_id: int, db: Session = Depends(get_db), user: User = 
 
 @router.get('/me')
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return _user_payload(db, user)
+    payload = _user_payload(db, user)
+    if user.role == 'kitchen_barista':
+        # Combined permissions cannot identify which role supplied kitchen.view.
+        # These are navigation hints only. The KDS still checks its own permission.
+        payload['ticket_stations'] = [
+            station for role, station in (('kitchen', 'kitchen'), ('barista', 'cafe'))
+            if user.is_active and 'kitchen.view' in payload['permissions']
+            and operational_role_access(db, role)['tickets']
+        ]
+    return payload
 
 
 @router.post('/change-password')

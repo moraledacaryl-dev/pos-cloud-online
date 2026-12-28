@@ -8,7 +8,7 @@
     "backend/app/api/__init__.py": "e33c4039397cb32fc890dd76d9886bf2d3111d968ed6ffe125ea9185641122ba",
     "backend/app/api/approvals.py": "9c2b7ac6663ce5582cd301d9ac736596d29ab670ed0f9ca04a50e095e597c738",
     "backend/app/api/audit.py": "3b69da28b063490c5633152d92c0716f62cbf8de845bbd2666ff1ec68bc121d6",
-    "backend/app/api/auth.py": "65ca4e059438f26e1878c6eb7093982f56557da28f451ae04ab583221d7b3cba",
+    "backend/app/api/auth.py": "eefadf2038696bda06cf363fbd3ab458405c6c63537e6c5d3760c15f43178e0b",
     "backend/app/api/breakfast.py": "ae349a313bbd065ef089c295c8c86c001cad86c613d179f1b7ddd7e028f4a835",
     "backend/app/api/cash.py": "8e57a708113393a0eb37ec3584f32ea0eeb46f512b5d25bcc597b3ac01b97206",
     "backend/app/api/catalog.py": "5cfebc1e096bc196bc0885f14f83c8c575cffbf2bf2479e7d7ceb390e566ed3c",
@@ -83,7 +83,7 @@
     "frontend/app/login/page.js": "589195aba0d9b859aa9db7a16c2097f76465aaf93ae35b6ad5927b9fa329d53a",
     "frontend/app/orders/page.js": "b3406153387fba2d9277614db10f7c59e5c755f4d292afb2ac96c2e2c3ad472b",
     "frontend/app/pos-identity.css": "91e355cc29d9edce8f2a4e88e5efaa974de70b6373f8e0cede45d320d6ba564f",
-    "frontend/app/pos/page.js": "1ba2ab045df6c175a3ed9abfdfa38d7b7e11337353f15ed125d3a72d1bf1425b",
+    "frontend/app/pos/page.js": "210ff641ff488c0a84a89ea03065bd411a7647de603a4808c0ddc503c05569fb",
     "frontend/app/room-charges/page.js": "9e5e8fe98384a316279691ae8002d0a5ae86d29d411fd7bb1a94bec1bdeb0c0f",
     "frontend/app/settings/page.js": "37e0ce3986c2dea4d365fa6c2b0a02d141303e1bdb136f7e112fe90c6d09204b",
     "frontend/app/users/page.js": "02a46ce1a55179814bf7b4d8e073c182290e642cd98c39de671cb693cbf1b233",
@@ -114,5 +114,12 @@
     "activation_confirmed": false,
     "lesson_draft": "docs/training/STAFF-ENROLLMENT-OWNER-REVIEW.md",
     "media_approved": false
+  },
+  "dual_station_shortcuts_review": {
+    "source_commit": "9782ea54447ca67a9894f08d49c777ffa8bcc938",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "course_impact": "Reviewed find-work, acknowledge and kitchen-final employee lessons against exact changed auth and POS terminal source. Assigned work areas and station filters are already taught; the candidate introduces optional Kitchen/Café navigation shortcuts, not station authorization. Existing employee course, production source and media approval remain unchanged; no new lesson or employee distribution."
   }
 }
