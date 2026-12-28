@@ -98,7 +98,7 @@ for (const [path, ready] of [['/after-hours','Available items'], ['/reception-br
     await page.goto(path);
     await expect(page.getByText(ready,{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Sign out of POS',exact:true}).click();
-    await expect(page.getByRole('alert')).toContainText('Sign out failed. Do not hand over this device.');
+    await expect(page.getByRole('alert').filter({hasText:'Sign out failed. Do not hand over this device.'})).toBeVisible();
     await expect(page.getByText(ready,{exact:true})).toHaveCount(0);
     await expect(page.getByRole('link',{name:'My POS tasks'})).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(path+'$'));
