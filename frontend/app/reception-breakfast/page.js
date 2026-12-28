@@ -38,13 +38,15 @@ function Workspace({ user }) {
   }
   useEffect(() => { void load(); }, []);
   const room = data?.rooms.find(row => String(row.booking_id) === roomId);
+  const pendingShiftChanged = !!(pending && data &&
+    (pending.expected_session_id !== data.session_id || pending.service_date !== data.service_date));
   async function send() {
-    if (working.current || !data) return;
+    if (working.current || !data || pendingShiftChanged) return;
     working.current = true; setBusy(true); setError(''); setSent('');
     try {
       const body = pending || {
         client_request_id: crypto.randomUUID(), booking_id: room.booking_id,
-        service_date: data.service_date,
+        service_date: data.service_date, expected_session_id: data.session_id,
         choices: room.plans.filter(p => selected.includes(p.guest_slot) && p.status === 'planned')
           .map(p => ({ guest_slot: p.guest_slot, revision: p.revision })),
       };
@@ -89,8 +91,10 @@ function Workspace({ user }) {
     </section>
     {data && pending ? <section className="section stack">
       <h2>Saved send request</h2>
-      <p>Recover the original order before starting another.</p>
-      <button className="primary" disabled={busy} onClick={send}>Retry original order</button>
+      {pendingShiftChanged ? <p role="alert" className="error-text">The original breakfast shift cannot be verified. Ask the authorized cashier or owner to reconcile the saved request. Do not start another order.</p> : <>
+        <p>Recover the original order before starting another.</p>
+        <button className="primary" disabled={busy} onClick={send}>Retry original order</button>
+      </>}
     </section> : data && <section className="section stack">
       {!data.rooms.length ? <p>No saved included breakfasts for today.</p> : <>
         <label className="field">Room<select aria-label="Room" value={roomId} disabled={busy} onChange={e => { setRoomId(e.target.value); setSelected([]); }}>

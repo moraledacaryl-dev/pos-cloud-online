@@ -33,6 +33,7 @@ class PlanSelection(BaseModel):
 class SendPlans(BaseModel):
     model_config = ConfigDict(extra='forbid')
     client_request_id: str
+    expected_session_id: StrictInt = Field(gt=0)
     booking_id: StrictInt = Field(gt=0)
     service_date: str
     choices: list[PlanSelection] = Field(min_length=1, max_length=100)
@@ -64,11 +65,12 @@ def scope(db, user, *, lock=False):
         raise HTTPException(503, 'Breakfast preparation station is not available.') from exc
     query = db.query(RegisterSession).join(Register).filter(
         Register.id == register_id, Register.is_active.is_(True),
-        RegisterSession.status == 'open', RegisterSession.business_date == today_iso())
+        RegisterSession.status == 'open')
     if lock:
         query = query.with_for_update(of=RegisterSession).populate_existing()
     sessions = query.limit(2).all()
-    if len(sessions) != 1 or not (sessions[0].shift_name or '').strip():
+    if (len(sessions) != 1 or sessions[0].business_date != today_iso() or
+            not (sessions[0].shift_name or '').strip() or not sessions[0].opened_by_user_id):
         raise HTTPException(409, 'Ask the owner to review the current named breakfast shift.')
     return sessions[0]
 
@@ -99,7 +101,7 @@ def read_plans(db: Session = Depends(get_db), user=Depends(get_current_user)):
             if plans:
                 rooms.append({'booking_id': room['booking_id'], 'room_name': room.get('room_name'),
                               'plans': plans})
-        return {'service_date': day, 'shift': session.shift_name, 'rooms': rooms}
+        return {'service_date': day, 'shift': session.shift_name, 'session_id': session.id, 'rooms': rooms}
     except (BreakfastUnavailable, ValueError, KeyError, TypeError) as exc:
         raise HTTPException(503, 'Confirmed breakfast plans are unavailable.') from exc
 
@@ -107,6 +109,8 @@ def read_plans(db: Session = Depends(get_db), user=Depends(get_current_user)):
 @router.post('/send')
 def send_plans(payload: SendPlans, db: Session = Depends(get_db), user=Depends(get_current_user)):
     session = scope(db, user, lock=True)
+    if payload.expected_session_id != session.id:
+        raise HTTPException(409, 'The breakfast shift changed. Ask the authorized cashier or owner to reconcile the saved request.')
     if payload.service_date != today_iso():
         raise HTTPException(409, 'Only today’s saved breakfast plans can be sent.')
     if len({row.guest_slot for row in payload.choices}) != len(payload.choices):

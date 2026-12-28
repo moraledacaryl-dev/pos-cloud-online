@@ -290,8 +290,10 @@ def test_named_reception_saves_only_included_plans_and_replays(setup, monkeypatc
     session.shift_name = 'Fixture breakfast shift'
     actor = User(username='fictional-reception', role='staff', hashed_password='fixture-only', is_active=True)
     identity = StaffIdentity(source_staff_id=600, employee_code='FIX-REC', display_name='Fixture Reception', is_active=True)
-    db.add_all([actor, identity])
+    opener = User(username='fictional-breakfast-manager', role='manager', hashed_password='fixture-only', is_active=True)
+    db.add_all([actor, identity, opener])
     db.flush()
+    session.opened_by_user_id = opener.id
     db.add(PosUserStaffLink(user_id=actor.id, staff_identity_id=identity.id))
     db.commit()
     named = SimpleNamespace(id=actor.id, role='staff', is_active=True, must_change_password=False)
@@ -326,11 +328,21 @@ def test_named_reception_saves_only_included_plans_and_replays(setup, monkeypatc
         return gateway(path, body)
 
     monkeypatch.setattr(reception_breakfast, 'call', fake_gateway)
+    # Unattributed opening must never expose or send guest work.
+    session.opened_by_user_id = None
+    db.commit()
+    with pytest.raises(HTTPException) as unavailable:
+        reception_breakfast.read_plans(db, named)
+    assert unavailable.value.status_code == 409
+    session.opened_by_user_id = opener.id
+    db.commit()
     listing = reception_breakfast.read_plans(db, named)
+    assert listing['session_id'] == sid
     assert listing['rooms'] == [{'booking_id': 7, 'room_name': 'Fixture Room', 'plans': [
         {'guest_slot': 1, 'revision': 2, 'meal_name': 'Fixture pancake',
          'drink_choice': 'sikwate', 'status': 'planned'}]}]
     raw = {'client_request_id': str(uuid.uuid4()), 'booking_id': 7, 'service_date': today_iso(),
+           'expected_session_id': sid,
            'choices': [{'guest_slot': 1, 'revision': 2}]}
     with pytest.raises(ValidationError):
         reception_breakfast.SendPlans.model_validate({**raw, 'register_session_id': sid})
@@ -356,6 +368,19 @@ def test_named_reception_saves_only_included_plans_and_replays(setup, monkeypatc
     with pytest.raises(HTTPException):
         reception_breakfast.send_plans(reception_breakfast.SendPlans.model_validate({**raw, 'client_request_id': str(uuid.uuid4())}), db, named)
     assert db.query(PosOrder).count() == 1
+    # Same-day rollover: even a canonical UUID must not move to the successor drawer session.
+    session.status = 'closed'
+    db.commit()
+    next_session = RegisterSession(register_id=session.register_id, session_code='FIXTURE-NEXT',
+        business_date=today_iso(), status='open', shift_name='Fixture second shift', opened_by_user_id=opener.id)
+    db.add(next_session)
+    db.commit()
+    assert reception_breakfast.read_plans(db, named)['session_id'] == next_session.id
+    with pytest.raises(HTTPException) as changed:
+        reception_breakfast.send_plans(payload, db, named)
+    assert changed.value.status_code == 409
+    assert db.query(PosOrder).count() == 1
+    assert len(reservations) == 1
     named.id = 999
     with pytest.raises(HTTPException) as denied:
         reception_breakfast.read_plans(db, named)
