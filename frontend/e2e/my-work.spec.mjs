@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 async function fixture(page) {
-  const state = { signed: true, temporary: false, outage: false, id: 201, calls: [],
+  const state = { signed: true, temporary: false, outage: false, logoutFailure: false, logoutAttempts: 0, id: 201, calls: [],
     tasks: [{key:'breakfast',status:'ready'}, {key:'sales',status:'check_shift'}] };
   await page.route('**/api/**', route => {
     const request = route.request();
@@ -11,7 +11,11 @@ async function fixture(page) {
     if (pathname === '/api/auth/me') return route.fulfill({status:state.signed ? 200 : 401,json:state.signed ? user : {}});
     if (pathname === '/api/auth/login') { state.signed = true; return route.fulfill({json:{user}}); }
     if (pathname === '/api/auth/change-password') { state.temporary=false; return route.fulfill({json:{user:{...user,must_change_password:false}}}); }
-    if (pathname === '/api/auth/logout') { state.signed=false; return route.fulfill({json:{ok:true}}); }
+    if (pathname === '/api/auth/logout') {
+      state.logoutAttempts++;
+      if (state.logoutFailure) return route.fulfill({status:503,json:{detail:'Logout unavailable'}});
+      state.signed=false; return route.fulfill({json:{ok:true}});
+    }
     if (pathname === '/api/auth/refresh') return route.fulfill({status:401,json:{}});
     state.calls.push([pathname,request.method(),request.headers()['x-pos-operator']]);
     if (pathname === '/api/my-work') return route.fulfill({status:state.outage ? 503 : 200,json:{tasks:state.tasks}});
@@ -86,3 +90,26 @@ test('a session that expires mid-task returns to the original page without a sub
   await expect(page).toHaveURL(/\/login\?next=%2Freception-breakfast$/);
   expect(state.calls.every(([,method])=>method==='GET')).toBe(true);
 });
+
+for (const [path, ready] of [['/after-hours','Available items'], ['/reception-breakfast','No saved included breakfasts for today.']]) {
+  test('failed sign out locks the restricted workspace and allows safe retry: ' + path, async ({page}) => {
+    const state = await fixture(page);
+    state.logoutFailure = true;
+    await page.goto(path);
+    await expect(page.getByText(ready,{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Sign out of POS',exact:true}).click();
+    await expect(page.getByRole('alert').filter({hasText:'Sign out failed. Do not hand over this device.'})).toBeVisible();
+    await expect(page.getByText(ready,{exact:true})).toHaveCount(0);
+    await expect(page.getByRole('link',{name:'My POS tasks'})).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(path+'$'));
+    expect(state.signed).toBe(true);
+    expect(state.logoutAttempts).toBe(1);
+    state.logoutFailure = false;
+    await page.getByRole('button',{name:'Try signing out again'}).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+    expect(state.signed).toBe(false);
+    expect(state.logoutAttempts).toBe(2);
+    expect(state.calls.every(([,method])=>method==='GET')).toBe(true);
+  });
+}

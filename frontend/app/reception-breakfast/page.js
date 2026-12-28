@@ -4,6 +4,7 @@ import { taskRequest } from '../../lib/posTask';
 
 import { useEffect, useRef, useState } from 'react';
 import { logoutSession } from '../../lib/api';
+import { clearLastReceipt } from '../../lib/receipt';
 import { useCurrentUser } from '../../lib/useCurrentUser';
 
 const drinks = { brewed_coffee: 'Brewed coffee', sikwate: 'Sikwate' };
@@ -20,6 +21,7 @@ function Workspace({ user }) {
   const [sent, setSent] = useState('');
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
+  const [signOutState, setSignOutState] = useState('ready');
 
   async function load() {
     setData(null); setStatus('Loading'); setError(''); setSelected([]);
@@ -58,6 +60,23 @@ function Workspace({ user }) {
       setBusy(false); working.current = false;
     }
   }
+  async function signOut() {
+    if (working.current) return;
+    working.current = true; setSignOutState('pending');
+    try {
+      await logoutSession();
+      clearLastReceipt();
+      window.location.replace('/login');
+    } catch {
+      working.current = false;
+      setSignOutState('failed');
+    }
+  }
+  if (signOutState !== 'ready') return <section className="section stack">
+    <h1>Sign out of POS</h1>
+    {signOutState === 'pending' ? <p role="status">Signing out…</p> : <><p role="alert">Sign out failed. Do not hand over this device. Try again.</p>
+      <button className="primary" type="button" onClick={signOut}>Try signing out again</button></>}
+  </section>;
   return <div className="stack">
     <section className="section stack">
       <h1>Reception breakfast</h1><strong>{user.full_name || user.username}</strong>
@@ -88,7 +107,7 @@ function Workspace({ user }) {
       </>}
     </section>}
     <div className="row wrap"><a className="button-link secondary" href="/account">My POS tasks</a>
-      <button className="secondary" disabled={busy} onClick={async () => { try { await logoutSession(); } finally { window.location.replace('/login'); } }}>Sign out of POS</button>
+      <button className="secondary" disabled={busy} onClick={signOut}>Sign out of POS</button>
     </div>
   </div>;
 }

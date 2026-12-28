@@ -4,7 +4,7 @@ import { taskRequest } from '../../lib/posTask';
 
 import {useEffect,useRef,useState} from 'react';
 import {logoutSession} from '../../lib/api';
-import {money,printReceipt} from '../../lib/receipt';
+import {clearLastReceipt,money,printReceipt} from '../../lib/receipt';
 import {useCurrentUser} from '../../lib/useCurrentUser';
 
 const LABELS={cash:'Cash',gcash:'GCash',card:'Card',bank_transfer:'Bank transfer'};
@@ -15,6 +15,7 @@ function Workspace({user}){
   const [tender,setTender]=useState(''),[received,setReceived]=useState(''),[reference,setReference]=useState('');
   const [query,setQuery]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [status,setStatus]=useState('Loading'),[blocked,setBlocked]=useState(false);const working=useRef(false);
+  const [signOutState,setSignOutState]=useState('ready');
   function persist(value){sessionStorage.setItem(key,JSON.stringify(value));}
   async function load(){
     setStatus('Loading');setMenu(null);setBlocked(false);setError('');
@@ -65,6 +66,23 @@ function Workspace({user}){
     }finally{working.current=false;setBusy(false);}
   }
   function reset(){if(order?.status!=='paid')return;sessionStorage.removeItem(key);setOrder(null);setPending(null);setCart({});setReference('');setReceived('');setError('');void load();}
+  async function signOut(){
+    if(working.current)return;
+    working.current=true;setSignOutState('pending');
+    try{
+      await logoutSession();
+      clearLastReceipt();
+      window.location.replace('/login');
+    }catch{
+      working.current=false;
+      setSignOutState('failed');
+    }
+  }
+  if(signOutState!=='ready')return <section className="section stack">
+    <h1>Sign out of POS</h1>
+    {signOutState==='pending'?<p role="status">Signing out…</p>:<><p role="alert">Sign out failed. Do not hand over this device. Try again.</p>
+      <button className="primary" type="button" onClick={signOut}>Try signing out again</button></>}
+  </section>;
   return <div className="stack">
     <section className="section"><h1>After-hours sales</h1><strong>{user.full_name || user.username}</strong><p className="muted">{menu?menu.register+' · '+menu.shift+' · '+menu.business_date:'Named shift only'}</p>
       <p role="status">{status}</p>{error&&<p role="alert" className="error-text">{error}</p>}
@@ -84,7 +102,7 @@ function Workspace({user}){
       {menu.items.filter(i=>!query||[i.name,i.category].join(' ').toLowerCase().includes(query.toLowerCase())).map(item=><div className="card row wrap" key={item.id}><div><strong>{item.name}</strong><p className="muted">{money(item.price)}</p></div><div className="row"><button aria-label={'Remove '+item.name} disabled={!cart[item.id]||busy} onClick={()=>quantity(item.id,-1)}>−</button><span>{cart[item.id]||0}</span><button aria-label={'Add '+item.name} disabled={busy} onClick={()=>quantity(item.id,1)}>+</button></div></div>)}
       <button className="primary" disabled={busy||!Object.values(cart).some(q=>q>0)} onClick={create}>{busy?'Saving…':'Review sale and confirmed total'}</button>
     </section>}
-    <div className="row wrap"><a className="button-link secondary" href="/account">My POS tasks</a><button className="secondary" type="button" disabled={busy} onClick={async()=>{try{await logoutSession();}finally{window.location.replace('/login');}}}>Sign out of POS</button></div>
+    <div className="row wrap"><a className="button-link secondary" href="/account">My POS tasks</a><button className="secondary" type="button" disabled={busy} onClick={signOut}>Sign out of POS</button></div>
   </div>;
 }
 
