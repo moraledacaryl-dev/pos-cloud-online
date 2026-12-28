@@ -17,8 +17,10 @@ function TaskList({ user }) {
   const sequence = useRef(0);
   const [tasks, setTasks] = useState(null);
   const [error, setError] = useState('');
-  const [leaving, setLeaving] = useState(false);
+  const leaveLock = useRef(false);
+  const [leaving, setLeaving] = useState('idle');
   const refresh = useCallback(async () => {
+    if (leaveLock.current) return;
     const current = ++sequence.current;
     setTasks(null);
     setError('');
@@ -43,18 +45,26 @@ function TaskList({ user }) {
   }, [refresh]);
 
   async function leave() {
+    if (leaving === 'pending') return;
+    leaveLock.current = true;
     ++sequence.current;
-    setLeaving(true);
+    setLeaving('pending');
     setTasks(null);
     try {
       await logoutSession();
       clearLastReceipt();
       window.location.replace('/login');
     } catch {
-      setLeaving(false);
-      setError('Sign out failed. Try again before handing over this device.');
+      setLeaving('failed');
     }
   }
+
+  if (leaving !== 'idle') return <section className={styles.panel} aria-labelledby="sign-out-title">
+    <h1 id="sign-out-title">Sign out of POS</h1>
+    {leaving === 'pending' ? <p role="status">Signing out…</p> :
+      <><p role="alert" className="error-text">Sign out failed. Do not hand over this device.</p>
+        <button className="secondary" onClick={leave}>Try signing out again</button></>}
+  </section>;
 
   return <section className={styles.panel} aria-labelledby="tasks-title">
     <div className={styles.top}>
@@ -62,11 +72,11 @@ function TaskList({ user }) {
         <h1 id="tasks-title">My POS tasks</h1>
         <p className={styles.person}>{user.full_name || user.username}</p>
       </div>
-      <button className="secondary" disabled={leaving} onClick={leave}>Sign out</button>
+      <button className="secondary" onClick={leave}>Sign out</button>
     </div>
     <div className={styles.list}>
       {error && <p role="alert" className="error-text">{error}</p>}
-      {!tasks && !error && <p role="status">{leaving ? 'Signing out…' : 'Checking tasks…'}</p>}
+      {!tasks && !error && <p role="status">Checking tasks…</p>}
       {tasks?.length === 0 && <div role="status"><h2>No tasks available</h2>
         <p>Check your shift time or ask your supervisor.</p></div>}
       {tasks?.map(({ key, status }) => {
@@ -79,7 +89,7 @@ function TaskList({ user }) {
         </Row>;
       })}
     </div>
-    <button className="secondary" onClick={refresh} disabled={leaving || (!tasks && !error)}>Refresh tasks</button>
+    <button className="secondary" onClick={refresh} disabled={!tasks && !error}>Refresh tasks</button>
   </section>;
 }
 
