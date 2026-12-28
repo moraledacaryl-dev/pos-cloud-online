@@ -21,7 +21,7 @@ class AfterHoursPolicy(StrictModel):
     user_ids: list[StrictInt] = Field(default_factory=list, max_length=100)
     item_ids: list[StrictInt] = Field(default_factory=list, max_length=500)
     register_id: StrictInt | None = None
-    shift_session_id: StrictInt | None = None
+    shift_name: str | None = Field(default=None, min_length=1, max_length=80)
     start: time | None = None
     end: time | None = None
     # Every tender has an exact, owner-reviewed receiving account.
@@ -32,19 +32,21 @@ class AfterHoursPolicy(StrictModel):
         for ids in (self.user_ids, self.item_ids):
             if any(i <= 0 for i in ids) or len(ids) != len(set(ids)):
                 raise ValueError('IDs must be unique and positive.')
-        if any(v is not None and v <= 0 for v in (self.register_id,self.shift_session_id)):
-            raise ValueError('Register and session IDs must be positive.')
+        if self.register_id is not None and self.register_id <= 0:
+            raise ValueError('Register ID must be positive.')
+        if self.shift_name is not None and (self.shift_name != self.shift_name.strip() or not self.shift_name.strip()):
+            raise ValueError('Enter the exact nonblank recurring shift name.')
         if any(i <= 0 for i in self.tender_accounts.values()):
             raise ValueError('Receiving-account IDs must be positive.')
         if any(t is not None and (t.tzinfo is not None or t.second or t.microsecond) for t in (self.start, self.end)):
             raise ValueError('Enter local Manila shift times to the minute.')
-        if self.enabled and (not self.user_ids or not self.item_ids or not self.register_id or not self.shift_session_id or
+        if self.enabled and (not self.user_ids or not self.item_ids or not self.register_id or not self.shift_name or
                              not self.tender_accounts or self.start is None or self.end is None or self.start == self.end):
             raise ValueError('An enabled policy requires named employees, items, register, exact accounts and a bounded window.')
         return self
 
     def authorize(self, *, user_id: int, active: bool, must_change_password: bool,
-                  register_id: int, session_id: int, session_open: bool, named_shift_verified: bool, now: datetime):
+                  register_id: int, shift_name: str | None, session_open: bool, now: datetime):
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError('An aware server timestamp is required.')
         local = now.astimezone(ZoneInfo('Asia/Manila')).time()
@@ -52,7 +54,7 @@ class AfterHoursPolicy(StrictModel):
             raise PermissionError('After-hours sales are disabled.')
         within = self.start <= local < self.end if self.start < self.end else local >= self.start or local < self.end
         if (not active or must_change_password or user_id not in self.user_ids or register_id != self.register_id
-                or session_id != self.shift_session_id or not session_open or not named_shift_verified or not within):
+                or shift_name != self.shift_name or not session_open or not within):
             raise PermissionError('After-hours access is not verified for this employee and shift.')
 
     def validate_items(self, sale: SaleRequest):
@@ -72,6 +74,8 @@ class SaleLine(StrictModel):
 
 class SaleRequest(StrictModel):
     client_request_id: UUID
+    # An optimistic precondition only; the server selects the current session.
+    expected_session_id: StrictInt = Field(gt=0)
     lines: list[SaleLine] = Field(min_length=1, max_length=100)
 
     @field_validator('client_request_id')
