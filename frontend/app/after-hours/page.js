@@ -12,49 +12,61 @@ function Workspace({user}){
   const [menu,setMenu]=useState(null),[cart,setCart]=useState({}),[pending,setPending]=useState(null),[order,setOrder]=useState(null);
   const [tender,setTender]=useState(''),[received,setReceived]=useState(''),[reference,setReference]=useState('');
   const [query,setQuery]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  const [status,setStatus]=useState('Loading');const working=useRef(false);
+  const [status,setStatus]=useState('Loading'),[blocked,setBlocked]=useState(false);const working=useRef(false);
   function persist(value){sessionStorage.setItem(key,JSON.stringify(value));}
   async function load(){
-    setStatus('Loading');
+    setStatus('Loading');setMenu(null);setBlocked(false);setError('');
     try{
-      const next=await request('/after-hours/menu');setMenu(next);setTender(next.tenders[0]||'');
-      const saved=JSON.parse(sessionStorage.getItem(key)||'null');
-      if(saved?.order_id){const row=await request('/after-hours/orders/'+saved.order_id);setOrder(row);setReceived(String(row.total_amount));}
-      else if(saved?.pending)setPending(saved.pending);
+      const next=await request('/after-hours/menu');
+      let saved=JSON.parse(sessionStorage.getItem(key)||'null');
+      if(saved&&saved.session_id!==next.session_id){
+        if(saved.confirmed_paid===true){sessionStorage.removeItem(key);saved=null;setOrder(null);setPending(null);setCart({});}
+        else{
+          setBlocked(true);setStatus('Previous shift sale requires review');
+          setError('Ask the authorized cashier or manager to reconcile the saved sale in the original shift before starting a new sale. Do not take payment again.');
+          return;
+        }
+      }
+      setMenu(next);setTender(next.tenders[0]||'');
+      if(saved?.order_id){
+        const row=await request('/after-hours/orders/'+saved.order_id);setOrder(row);setReceived(String(row.total_amount));
+        if(row.status==='paid')persist({order_id:row.id,session_id:next.session_id,confirmed_paid:true});
+      }else if(saved?.pending)setPending(saved.pending);
       setStatus('Ready');
-    }catch(e){setMenu(null);setStatus(e.status===403?'Access restricted':'Unavailable');setError(e.message||'Ask the owner to check the shift.');}
+    }catch(e){setMenu(null);setStatus(e.status===403?'Access restricted':'Shift unavailable');setError(e.message||'Ask the authorized cashier or manager to check the current shift.');}
   }
   useEffect(()=>{void load();},[]);
   function quantity(id,delta){setCart(prev=>({...prev,[id]:Math.min(100,Math.max(0,(prev[id]||0)+delta))}));}
   async function create(){
-    if(working.current||!menu)return;
+    if(working.current||!menu||blocked)return;
     working.current=true;setBusy(true);setError('');
     try{
-      const body=pending||{client_request_id:crypto.randomUUID(),lines:Object.entries(cart).filter(([,q])=>q>0).map(([id,q])=>({catalog_item_id:Number(id),quantity:q}))};
+      const body=pending||{client_request_id:crypto.randomUUID(),expected_session_id:menu.session_id,lines:Object.entries(cart).filter(([,q])=>q>0).map(([id,q])=>({catalog_item_id:Number(id),quantity:q}))};
       if(!body.lines.length)return;
-      persist({pending:body});setPending(body);
+      persist({pending:body,session_id:menu.session_id});setPending(body);
       const row=await request('/after-hours/orders',{method:'POST',body:JSON.stringify(body)});
-      persist({order_id:row.id});setOrder(row);setPending(null);setReceived(String(row.total_amount));
+      persist({order_id:row.id,session_id:menu.session_id,confirmed_paid:row.status==='paid'});setOrder(row);setPending(null);setReceived(String(row.total_amount));
     }catch(e){setError((e.message||'Sale could not be saved.')+' Retry the same saved request; do not start another sale.');}
     finally{working.current=false;setBusy(false);}
   }
   async function pay(){
-    if(working.current||!order||!tender)return;
+    if(working.current||!order||!tender||!menu||blocked)return;
     working.current=true;setBusy(true);setError('');
     try{
       const row=await request('/after-hours/orders/'+order.id+'/pay',{method:'POST',body:JSON.stringify({tender,amount_received:received,reference:reference.trim()||null})});
       setOrder(row);
+      if(row.status==='paid')persist({order_id:row.id,session_id:menu.session_id,confirmed_paid:true});
     }catch(e){
       const latest=await request('/after-hours/orders/'+order.id).catch(()=>null);
-      if(latest?.status==='paid')setOrder(latest);
+      if(latest?.status==='paid'){setOrder(latest);persist({order_id:latest.id,session_id:menu.session_id,confirmed_paid:true});}
       else setError((e.message||'Payment could not be saved.')+' Check the same order before retrying.');
     }finally{working.current=false;setBusy(false);}
   }
   function reset(){if(order?.status!=='paid')return;sessionStorage.removeItem(key);setOrder(null);setPending(null);setCart({});setReference('');setReceived('');setError('');void load();}
   return <div className="stack">
-    <section className="section"><h1>After-hours sales</h1><p className="muted">{menu?menu.register+' · '+menu.shift:'Named shift only'}</p>
+    <section className="section"><h1>After-hours sales</h1><p className="muted">{menu?menu.register+' · '+menu.shift+' · '+menu.business_date:'Named shift only'}</p>
       <p role="status">{status}</p>{error&&<p role="alert" className="error-text">{error}</p>}
-      {!menu&&<button className="secondary" onClick={load}>Retry connection</button>}
+      <button className="secondary" disabled={busy} onClick={load}>Refresh shift</button>
     </section>
     {menu&&order?<section className="section stack"><h2>{order.status==='paid'?'Sale complete':'Review and pay'}</h2><p>{order.order_no}</p>
       {order.lines.map(line=><div className="row wrap" key={line.id}><span>{line.item_name_snapshot} × {line.quantity}</span><strong>{money(line.line_total)}</strong></div>)}

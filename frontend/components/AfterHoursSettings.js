@@ -28,7 +28,7 @@ function OwnerSettings(){
   }
   return <section className="section">
     <h2>After-hours sales</h2>
-    <p className="muted">Select the named employees, sale items, approved tender accounts and exact current register shift. This does not grant cashier permissions.</p>
+    <p className="muted">Select the named employees, sale items, approved tender accounts and recurring named register shift. This does not grant cashier permissions.</p>
     {error&&<p role="alert" className="error-text">{error}</p>}
     {message&&<p role="status" className="success-text">{message}</p>}
     {data&&policy&&<>
@@ -37,9 +37,10 @@ function OwnerSettings(){
       <div className="form-grid">
         <label className="field">Start (Manila)<input type="time" value={(policy.start||'').slice(0,5)} onChange={e=>set('start',e.target.value||null)}/></label>
         <label className="field">End (Manila)<input type="time" value={(policy.end||'').slice(0,5)} onChange={e=>set('end',e.target.value||null)}/></label>
-        <label className="field">Register<select value={policy.register_id||''} onChange={e=>setPolicy(p=>({...p,register_id:Number(e.target.value)||null,shift_session_id:null,tender_accounts:{}}))}><option value="">Select register</option>{data.registers.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-        <label className="field">Named current shift<select value={policy.shift_session_id||''} onChange={e=>set('shift_session_id',Number(e.target.value)||null)}><option value="">Select shift</option>{data.sessions.filter(s=>s.register_id===policy.register_id&&s.shift).map(s=><option key={s.id} value={s.id}>{s.shift} · {s.name}</option>)}</select></label>
+        <label className="field">Register<select value={policy.register_id||''} onChange={e=>setPolicy(p=>({...p,register_id:Number(e.target.value)||null,shift_name:null,tender_accounts:{}}))}><option value="">Select register</option>{data.registers.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+        <label className="field">Recurring shift name<input value={policy.shift_name||''} maxLength={80} onChange={e=>set('shift_name',e.target.value||null)} placeholder="Exact name used when opening the shift"/></label>
       </div>
+      <p className="muted">Use the same approved shift name each day. An authorized cashier or manager must close and reconcile the old drawer and open the new business-date shift; Security cannot open or close sessions.</p>
       <h3>Authorized employees</h3>
       {data.users.length===0&&<p className="muted">No eligible linked login-only employees.</p>}
       {data.users.map(u=><label className="field-inline" key={u.id}><input type="checkbox" checked={policy.user_ids.includes(u.id)} onChange={()=>toggle('user_ids',u.id)}/>{u.name}</label>)}

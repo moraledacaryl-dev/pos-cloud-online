@@ -11,6 +11,7 @@ from app.api.customer_display import router as customer_display_router
 from app.api.dashboard import router as dashboard_router
 from app.api.kitchen import router as kitchen_router
 from app.api.orders import router as orders_router
+from app.api.reception_breakfast import router as reception_breakfast_router
 from app.api.reception_summary import router as reception_summary_router
 from app.api.recipes import router as recipes_router
 from app.api.registers import router as registers_router
@@ -24,6 +25,7 @@ from app.api.system_settings import router as system_settings_router
 from app.services.browser_auth import validate_browser_csrf
 
 api_router = APIRouter(dependencies=[Depends(validate_browser_csrf)])
+api_router.include_router(reception_breakfast_router, prefix='/reception-breakfast', tags=['reception-breakfast'])
 api_router.include_router(after_hours_router, prefix='/after-hours', tags=['after-hours'])
 api_router.include_router(auth_router, prefix='/auth', tags=['auth'])
 api_router.include_router(dashboard_router, prefix='/dashboard', tags=['dashboard'])

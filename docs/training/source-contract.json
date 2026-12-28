@@ -5,7 +5,7 @@
     "backend/alembic/versions/0016_breakfast_reservation.py": "7dba2b0f5483e80b45e4780ba790255e820c824fbbd3e0f063b6dd7177586d1d",
     "backend/alembic/versions/0017_breakfast_drink_task.py": "0a3e03f02e34130f694f5a5847bf80ffc3942559081b3f3eadf674b83c6ca3af",
     "backend/app/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "backend/app/api/__init__.py": "cfcc94b7e7d62d9f1d37e1cdf9e99127f55abf46fc0dc4512ae20ba12d7e5460",
+    "backend/app/api/__init__.py": "6dd54482e9a25a2c18ebb500bd0a3094b18304ffc60158e8dfb8a5ef1abe558a",
     "backend/app/api/approvals.py": "9c2b7ac6663ce5582cd301d9ac736596d29ab670ed0f9ca04a50e095e597c738",
     "backend/app/api/audit.py": "3b69da28b063490c5633152d92c0716f62cbf8de845bbd2666ff1ec68bc121d6",
     "backend/app/api/auth.py": "65ca4e059438f26e1878c6eb7093982f56557da28f451ae04ab583221d7b3cba",

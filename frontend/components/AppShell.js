@@ -39,7 +39,7 @@ export default function AppShell({ children }) {
       ? 'Sign In'
       : pathname === '/customer-display'
         ? 'Customer Display'
-        : getRouteTitle(pathname);
+        : pathname === '/reception-breakfast' ? 'Reception Breakfast' : getRouteTitle(pathname);
     document.title = `${title} · Hidden Oasis POS`;
   }, [pathname]);
 
@@ -121,7 +121,7 @@ export default function AppShell({ children }) {
 
   // Restricted direct-entry lane uses the same authentication guard without
   // the general cashier sidebar, global actions or sync controls.
-  if (pathname === '/after-hours') {
+  if (['/after-hours', '/reception-breakfast'].includes(pathname)) {
     return <div className="app-shell standalone-shell"><main className="main standalone-main"><RouteGuard>{children}</RouteGuard></main></div>;
   }
 
