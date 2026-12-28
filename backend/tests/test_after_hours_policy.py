@@ -10,12 +10,12 @@ from app.services.after_hours_policy import AfterHoursPolicy, SalePayment, SaleR
 class AfterHoursContractTests(unittest.TestCase):
     def setUp(self):
         self.policy=AfterHoursPolicy(enabled=True,user_ids=[101],item_ids=[201,202],
-                                     register_id=301,shift_session_id=501,start='21:00',end='06:00',
+                                     register_id=301,shift_name='Night',start='21:00',end='06:00',
                                      tender_accounts={'cash':401,'gcash':402})
         self.context=dict(user_id=101,active=True,must_change_password=False,
-                          register_id=301,session_id=501,session_open=True,named_shift_verified=True,
+                          register_id=301,shift_name='Night',session_open=True,
                           now=datetime(2026,1,2,14,tzinfo=timezone.utc))
-        self.sale=dict(client_request_id=str(uuid4()),lines=[dict(catalog_item_id=201,quantity=2)])
+        self.sale=dict(client_request_id=str(uuid4()),expected_session_id=501,lines=[dict(catalog_item_id=201,quantity=2)])
 
     def test_defaults_disabled(self):
         with self.assertRaises(PermissionError):
@@ -26,7 +26,7 @@ class AfterHoursContractTests(unittest.TestCase):
     def test_shift_and_account_scope(self):
         self.policy.authorize(**self.context)
         for patch in ({'user_id':102},{'active':False},{'must_change_password':True},
-                      {'register_id':302},{'session_id':502},{'session_open':False},{'named_shift_verified':False},
+                      {'register_id':302},{'shift_name':'Morning'},{'session_open':False},{'shift_name':None},
                       {'now':datetime(2026,1,2,4,tzinfo=timezone.utc)}):
             with self.subTest(patch=patch),self.assertRaises(PermissionError):
                 self.policy.authorize(**{**self.context,**patch})
