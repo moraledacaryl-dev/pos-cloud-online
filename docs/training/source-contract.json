@@ -24,7 +24,7 @@
     "backend/app/api/seed.py": "c9735554031448c64123327531bb7344c262c6608171236d0b181996f14f32c6",
     "backend/app/api/sessions.py": "e5a0ec99017c25035074ce3f2ac53255f67af9f039a60cfd6d98f2c01953b8ed",
     "backend/app/api/staff_integrations.py": "29b7bcc8fd7a1b99e5bd9498fa037203ec44bd4d418c2e5d6cd863739898032f",
-    "backend/app/api/sync.py": "a60e4005a5cae2f89398b3d67943336e9fe79755dde35f88822ff86ba0fc7abb",
+    "backend/app/api/sync.py": "8693af689be67745b031bfafad453ed265a81425877bb9dc52a5a13ee586fcae",
     "backend/app/api/system_settings.py": "48f15fe8c83df45d91342ec739486ecfe1d9c36a48a5041c23b094271872ebef",
     "backend/app/core/json_utils.py": "6c52054490354055f618b4c80da253f128c5099e2b2bdd23cc49eca51f8ba585",
     "backend/app/core/logging.py": "8169db2ad15cb8378a6a10d4a3e221b135228585b3db0ae648b35257812c6b03",
@@ -90,7 +90,7 @@
     "frontend/components/BreakfastPreparationPanel.js": "fb17a6c0ffd659bfdd19d6c0262167d60f2ff94057ed38f8a4a4433272e8e025",
     "frontend/components/OperationalRoleAccess.js": "3ec348f9cc16e6caf2d428eff691c2f00fa5cdef6951e10336a89f44c25525ba",
     "frontend/components/TicketRecipeDrawer.js": "004c2e571bd341a7604ca3f29a079d6d897d9759a7c43da5777b0502f24bc46a",
-    "frontend/lib/api.js": "0e48a3de8bd697f24fd667f120d775dd1af26e07b78afce8578f4865a7f4753e",
+    "frontend/lib/api.js": "b82ee5016b9ad7c62d4ac049d8c95106e0c73a565fd30b1ff63976f712bd4ece",
     "frontend/lib/checkoutFolio.mjs": "5b58316eaff105ab53324a93cbd172ec65c6c39685fd99e5198435b5390de92b",
     "frontend/lib/kitchen.js": "65efe34c7d46e8d3fea2755a38e8a43b848c0e3da662d8dbe9f3f572794c1a58",
     "frontend/lib/orderReview.mjs": "c407e185d87d194a67ec9e07464ce6a641ab92c2a06507e4406bfb9d758354b6",
@@ -121,5 +121,12 @@
     "activation_confirmed": false,
     "media_approved": false,
     "course_impact": "Reviewed find-work, acknowledge and kitchen-final employee lessons against exact changed auth and POS terminal source. Assigned work areas and station filters are already taught; the candidate introduces optional Kitchen/Café navigation shortcuts, not station authorization. Existing employee course, production source and media approval remain unchanged; no new lesson or employee distribution."
+  },
+  "category_receipt_check_review": {
+    "source_commit": "ff3b630739a55a445ed01bc5502967279a213a7a",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "course_impact": "Reviewed sync-review supervisor exercise against exact changed sync API, API client and owner-only Sync Queue panel. Existing event destination/error/handover and never recreate sale rules unchanged. Optional receipt-count triage is default-off, active-owner-only and not available to supervisor training. Existing employee course, production source and media approval unchanged; no new lesson or employee distribution."
   }
 }
