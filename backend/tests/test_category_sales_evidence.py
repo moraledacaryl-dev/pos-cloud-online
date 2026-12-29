@@ -160,9 +160,10 @@ def test_uncertain_receipt_holds_both_categories(case):
 def test_receipt_check_owner_and_scope_only(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from app.api import sync, deps
-    from app.db.database import get_db
     from sqlalchemy.pool import StaticPool
+
+    from app.api import deps, sync
+    from app.db.database import get_db
 
     app = FastAPI()
     app.include_router(sync.router)
