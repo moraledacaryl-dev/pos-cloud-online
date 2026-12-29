@@ -1,9 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_any_permissions, require_permissions
-from app.db.database import engine, get_db
+from app.api.deps import get_current_user, require_any_permissions, require_permissions
+from app.db.database import engine, get_db, SessionLocal
+from app.core.settings import settings
+from app.services.category_sales_evidence import read_pos_day
 from app.schemas.common import SyncRunPayload
 from app.services.inventory_integration import run_inventory_outbox_sync
 from app.services.operations_integration import run_operations_outbox_sync
@@ -44,7 +50,33 @@ def outbox(status: str | None = None, limit: int = Query(default=200, ge=1, le=5
 
 @router.get('/status')
 async def sync_status(db: Session = Depends(get_db), user=Depends(require_any_permissions('sync.view', 'pos.use', 'sessions.manage', 'kitchen.view'))):
-    return await build_health_report(db, engine)
+    result = await build_health_report(db, engine)
+    if _can_check(user):
+        return {**result, 'category_check_enabled': True}
+    return result
+
+
+def _can_check(user):
+    return (os.getenv('POS_CATEGORY_OWNER_CHECK_ENABLED') == 'true'
+            and os.getenv('POS_CATEGORY_EVIDENCE_ENABLED') == 'true' and user.role == 'owner'
+            and user.is_active and not user.must_change_password)
+
+
+@router.get('/category-check')
+def category_check(response: Response, user=Depends(get_current_user)):
+    # POS owners already have all permissions. Avoid seeding roles on this read.
+    response.headers['Cache-Control'] = 'private, no-store'
+    if not _can_check(user):
+        raise HTTPException(403, 'Category check unavailable.')
+    zone = ZoneInfo('Asia/Manila')
+    day = datetime.now(zone).date()
+    if settings.business_timezone != 'Asia/Manila':
+        raise HTTPException(503, 'Check POS business timezone.')
+    with SessionLocal() as session:
+        result = read_pos_day(session, day, receipt_check=True)
+    if result is None or datetime.now(zone).date() != day:
+        raise HTTPException(503, 'Check the approved item mapping and sale day.')
+    return result
 
 
 @router.post('/run')

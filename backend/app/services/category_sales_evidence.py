@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.models.entities import PosOrder, Refund
+from app.models.entities import CashMovement, PosOrder, Refund
 from app.services.financial_precision import _money
 
 
@@ -121,7 +121,69 @@ def _project(orders, day, revision, bindings):
             } for key in ('chiller', 'ice_cream')}}
 
 
-def read_pos_day(db, day: date):
+def _receipt_check(orders, day, bindings, movements):
+    """Owner triage only. POS tender rows cannot certify an Accounting settlement."""
+    by_order = defaultdict(list)
+    for movement in movements:
+        by_order[movement.source_order_id].append(movement)
+    seen = set()
+    holds = defaultdict(int)
+    counts = {key: defaultdict(int) for key in ('chiller', 'ice_cream')}
+    for order in orders:
+        if order.status in ('draft', 'held', 'voided', 'merged', 'cancelled') and not (
+                order.payments or order.refunds or order.paid_amount or by_order[order.id]):
+            continue
+        try:
+            _require(order.business_date == day.isoformat(), 'sale_day')
+            categories = _order(order, bindings)
+            _require(len(categories) == 1 and len(order.payments) == 1, 'mixed_receipt')
+            category = next(iter(categories))
+            payment = order.payments[0]
+            method = payment.tender_type
+            _require(order.primary_tender == method, 'tender')
+            if any(r.refund_mode == 'full' for r in order.refunds):
+                _require(sum(r.refunded_amount for r in order.refunds) == order.total_amount, 'refund_total')
+            _require(payment.order_id == order.id and method in ('cash', 'gcash') and payment.is_cash == (method == 'cash')
+                     and payment.accounting_financial_account_id and payment.accounting_financial_account_id > 0
+                     and payment.amount_received - payment.change_given == payment.amount_applied
+                     and payment.change_given >= 0 and (payment.is_cash or not payment.change_given), 'tender')
+            # Refunds must be independently allocated to this exact tender and destination.
+            entries = [(payment, order, order.order_no, payment.amount_applied, 'cash_sale', 'in')]
+            for refund in order.refunds:
+                _require(len(refund.payments) == 1 and refund.order_id == order.id, 'refund_tender')
+                payout = refund.payments[0]
+                _require(payout.refund_id == refund.id and payout.tender_type == method
+                         and payout.is_cash == payment.is_cash
+                         and payout.accounting_financial_account_id == payment.accounting_financial_account_id,
+                         'refund_tender')
+                entries.append((payout, refund, refund.refund_no, payout.amount, 'refund', 'out'))
+            cash = by_order[order.id]
+            _require(len(cash) == (len(entries) if payment.is_cash else 0), 'cash_movement')
+            for row, source, fallback, amount, kind, direction in entries:
+                ref = row.reference_no or (fallback if payment.is_cash else None)
+                key = ''.join(c for c in (ref or '').upper() if c.isalnum())
+                _require(key, 'missing_reference')
+                _require(key not in seen, 'duplicate_reference')
+                seen.add(key)
+                if payment.is_cash:
+                    matches = [m for m in cash if m.register_session_id == source.register_session_id
+                               and m.register_id == source.register_id and (m.movement_type, m.direction, m.amount, m.reference_no,
+                               m.accounting_financial_account_id) == (kind, direction, amount, ref,
+                               payment.accounting_financial_account_id)]
+                    _require(len(matches) == 1 and (kind != 'cash_sale' or matches[0].event_date == order.business_date),
+                             'cash_movement')
+            if category in counts:
+                counts[category][method] += 1
+                if order.refunds:
+                    counts[category]['with_refund'] += 1
+        except ValueError as error:
+            holds[str(error)] += 1
+    # No partial figures. Even a clean day is unverified outside the POS.
+    return {'sale_day': day.isoformat(), 'observed_at': datetime.now(timezone.utc).isoformat(),
+            'holds': dict(holds), 'receipts': {k: dict(v) if v and not holds else None for k, v in counts.items()}}
+
+
+def read_pos_day(db, day: date, *, receipt_check=False):
     """Internal review only. Caller supplies a fresh isolated read session."""
     if os.getenv('POS_CATEGORY_EVIDENCE_ENABLED') != 'true':
         return None
@@ -143,4 +205,10 @@ def read_pos_day(db, day: date):
                                 selectinload(PosOrder.refunds).selectinload(Refund.payments))).all()
         if len(orders) > 1000:
             return None
+        if receipt_check:
+            movements = db.scalars(select(CashMovement).where(
+                CashMovement.source_order_id.in_([o.id for o in orders])).limit(3001)).all()
+            if len(movements) > 3000:
+                return None
+            return _receipt_check(orders, day, bindings, movements)
         return _project(orders, day, revision, bindings)

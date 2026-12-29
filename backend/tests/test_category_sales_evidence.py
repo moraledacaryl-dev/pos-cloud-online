@@ -93,3 +93,105 @@ def test_disabled_and_missing_evidence_no_writes(monkeypatch):
         assert evidence.read_pos_day(db, date(2026, 12, 29)) is None and not sql
         assert evidence.read_pos_day(db, DAY)['categories']['chiller']['pos_net_centavos'] is None
         assert sql and all(s.startswith('SELECT') for s in sql)
+
+
+def receipt(method='cash', category=1, oid=9):
+    order = example()
+    order.id, order.business_date = oid, DAY.isoformat()
+    order.register_session_id, order.register_id = 22, 8
+    order.primary_tender = method
+    order.order_no = f'FICT-{oid}'
+    order.lines = [order.lines[category-1]]
+    order.paid_amount = order.total_amount = order.subtotal_amount = D('50')
+    order.payments = [Row(order_id=oid, amount_applied=D('50'), amount_received=D('50'), change_given=0,
+        is_cash=method=='cash', tender_type=method, accounting_financial_account_id=71,
+        reference_no=None if method=='cash' else 'FICT-GCASH')]
+    refund = order.refunds[0]
+    refund.order_id, refund.refund_no = oid, f'FICT-R-{oid}'
+    refund.register_session_id, refund.register_id = 23, 8
+    refund.lines[0].order_line_id = category
+    refund.lines[0].item_name_snapshot = order.lines[0].item_name_snapshot
+    refund.payments = [Row(refund_id=refund.id, amount=D('25'), is_cash=method=='cash',
+        tender_type=method, accounting_financial_account_id=71, reference_no=None if method=='cash' else 'REFUND-REF')]
+    movements = [Row(source_order_id=oid, register_session_id=session, register_id=8, movement_type=kind,
+        direction=direction, amount=D(amount), reference_no=ref, event_date=DAY.isoformat(),
+        accounting_financial_account_id=71) for session,kind,direction,amount,ref in (
+            (22,'cash_sale','in','50',order.order_no), (23,'refund','out','25',refund.refund_no))]
+    return order, movements if method=='cash' else []
+
+
+def check(orders, movements):
+    return evidence._receipt_check(orders, DAY, evidence._bindings(mapping(), pin(mapping()), DAY)[1], movements)
+
+
+def test_tender_checks_separate_pos_evidence_and_never_publish_money():
+    cash, moves = receipt()
+    gcash, _ = receipt('gcash',2,10)
+    result = check([cash,gcash],moves)
+    assert result['holds'] == {}
+    assert result['receipts'] == {'chiller':{'cash':1,'with_refund':1}, 'ice_cream':{'gcash':1,'with_refund':1}}
+    assert 'FICT' not in json.dumps(result) and 'centavos' not in json.dumps(result)
+    assert check([],[])['receipts'] == {'chiller':None,'ice_cream':None}
+
+
+@pytest.mark.parametrize('case', ['duplicate','wrong_drawer','wrong_session','mixed','wrong_day','unlinked',
+                                   'refund_method','refund_destination','missing_reference','wrong_sku','partial_full','tender_drift'])
+def test_uncertain_receipt_holds_both_categories(case):
+    order, moves = receipt()
+    other, _ = receipt('gcash',2,10)
+    if case == 'duplicate': other.payments[0].reference_no = 'FICT 9'
+    if case == 'partial_full': order.refunds[0].refund_mode = 'full'
+    if case == 'tender_drift': order.primary_tender = 'gcash'
+    if case == 'wrong_drawer': moves[0].accounting_financial_account_id = 72
+    if case == 'wrong_session': moves[1].register_session_id = 22
+    if case == 'mixed':
+        order = example()
+        order.business_date = DAY.isoformat()
+    if case == 'wrong_day': order.business_date = '2026-12-27'
+    if case == 'unlinked': moves.pop()
+    if case == 'refund_method': other.refunds[0].payments[0].tender_type = 'cash'
+    if case == 'refund_destination': other.refunds[0].payments[0].accounting_financial_account_id = 72
+    if case == 'missing_reference': other.payments[0].reference_no = None
+    if case == 'wrong_sku': order.lines[0].external_sku_id = 88
+    result = check([order,other],moves)
+    assert result['holds'] and all(v is None for v in result['receipts'].values())
+
+
+def test_receipt_check_owner_and_scope_only(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api import sync, deps
+    from app.db.database import get_db
+    from sqlalchemy.pool import StaticPool
+
+    app = FastAPI()
+    app.include_router(sync.router)
+    actor = Row(role='staff', is_active=True, must_change_password=False)
+    app.dependency_overrides[deps.get_current_user] = lambda: actor
+    app.dependency_overrides[get_db] = lambda: None
+    monkeypatch.setattr(deps, 'get_user_permission_keys', lambda *_: pytest.fail('must not seed roles'))
+    monkeypatch.setenv('POS_CATEGORY_EVIDENCE_ENABLED','true')
+    monkeypatch.setenv('POS_CATEGORY_OWNER_CHECK_ENABLED','true')
+    engine = create_engine('sqlite://',poolclass=StaticPool,connect_args={'check_same_thread':False})
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(sync,'SessionLocal',lambda:Session(engine))
+    with TestClient(app) as c:
+        assert c.get('/category-check').status_code == 403
+        actor.role = 'owner'
+        actor.must_change_password = True
+        assert c.get('/category-check').status_code == 403
+        actor.must_change_password = False
+        monkeypatch.delenv('POS_CATEGORY_MAP_JSON',raising=False)
+        assert c.get('/category-check').status_code == 503
+        raw = mapping().replace(DAY.isoformat(),sync.datetime.now(sync.ZoneInfo('Asia/Manila')).date().isoformat())
+        monkeypatch.setenv('POS_CATEGORY_MAP_JSON',raw)
+        monkeypatch.setenv('POS_CATEGORY_MAP_SHA256',pin(raw))
+        response = c.get('/category-check')
+        assert response.status_code == 200 and 'no-store' in response.headers['cache-control']
+        assert response.json()['receipts'] == {'chiller':None,'ice_cream':None}
+        monkeypatch.delenv('POS_CATEGORY_OWNER_CHECK_ENABLED')
+        assert c.get('/category-check').status_code == 403
+        monkeypatch.setenv('POS_CATEGORY_OWNER_CHECK_ENABLED','true')
+        actor.is_active = False
+        assert c.get('/category-check').status_code == 403
+    engine.dispose()

@@ -259,6 +259,7 @@ export const fetchKitchenTickets = (params = {}) => request(`/kitchen/tickets${q
 export const updateKitchenLineStatus = (id, payload) => request(`/kitchen/lines/${id}/status`, { method: 'POST', body: JSON.stringify(payload) });
 
 export const fetchOutbox = (params = {}) => request(`/sync/outbox${qs(params)}`);
+export const fetchCategoryCheck = () => request('/sync/category-check');
 export const fetchSyncStatus = () => request('/sync/status');
 export const runOutboxSync = (payload = { limit: 25 }) => request('/sync/run', { method: 'POST', body: JSON.stringify(payload) });
 export const retryOutboxEvent = (eventId) => request(`/sync/retry/${eventId}`, { method: 'POST' });
