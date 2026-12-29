@@ -7,10 +7,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_any_permissions, require_permissions
-from app.db.database import engine, get_db, SessionLocal
 from app.core.settings import settings
-from app.services.category_sales_evidence import read_pos_day
+from app.db.database import SessionLocal, engine, get_db
 from app.schemas.common import SyncRunPayload
+from app.services.category_sales_evidence import read_pos_day
 from app.services.inventory_integration import run_inventory_outbox_sync
 from app.services.operations_integration import run_operations_outbox_sync
 from app.services.ops_service import build_health_report
