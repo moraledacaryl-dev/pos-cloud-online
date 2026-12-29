@@ -18,6 +18,8 @@ from training.safety import configure
         "INTEGRATION_API_KEY",
         "SECRET_KEY",
         "PGPASSWORD",
+        "POS_KDS_STATION_SCOPE_JSON",
+        "POS_KDS_STATION_SCOPE_ENABLED",
     ],
 )
 def test_live_settings_are_refused_before_creating_data(tmp_path, monkeypatch, key):
