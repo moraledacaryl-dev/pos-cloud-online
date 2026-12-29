@@ -76,6 +76,7 @@ async def stream_kds_events(
     *,
     disconnect_check: Callable[[], Awaitable[bool]] | None = None,
     max_lifetime_seconds: int = 900,
+    redact_payloads: bool = False,
 ) -> AsyncIterator[str]:
     queue = await _broadcaster.subscribe(channel or '*')
     started = time.monotonic()
@@ -89,7 +90,7 @@ async def stream_kds_events(
                 break
             try:
                 item = await asyncio.wait_for(queue.get(), timeout=keepalive_seconds)
-                yield sse_frame(item.get('payload') or {}, event=item.get('event') or 'message')
+                yield sse_frame({} if redact_payloads else item.get('payload') or {}, event=item.get('event') or 'message')
             except asyncio.TimeoutError:
                 yield ': keepalive\n\n'
     except asyncio.CancelledError:

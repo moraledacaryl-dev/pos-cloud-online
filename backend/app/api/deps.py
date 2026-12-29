@@ -1,7 +1,7 @@
 from datetime import datetime
 
 import jwt
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
@@ -95,3 +95,15 @@ def require_any_permissions(*permission_keys):
             return user
         raise HTTPException(status_code=403, detail=f"Missing any of permissions: {', '.join(permission_keys)}")
     return inner
+
+
+def require_scoped_kds_operator(request: Request, response: Response, user: User = Depends(get_current_user)):
+    # Existing-style stale-tab precondition. The header cannot grant a station
+    # or replace the authenticated session, role permission, and scope checks.
+    from app.services.kds_station_scope import enabled
+
+    if enabled():
+        response.headers['Cache-Control'] = 'private, no-store'
+        if request.headers.get('X-POS-Operator') != f'{user.id}.{user.session_version or 1}':
+            raise HTTPException(409, 'Account changed. Refresh the ticket board before continuing.')
+    return user

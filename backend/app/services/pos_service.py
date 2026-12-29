@@ -2929,10 +2929,14 @@ def list_kitchen_lines(db: Session, station: str | None = None, statuses: list[s
     return rows
 
 
-def update_kitchen_line_status(db: Session, line_id: int, payload, user_id: int | None = None):
+def update_kitchen_line_status(db: Session, line_id: int, payload, user_id: int | None = None, *,
+                               allowed_stations: frozenset[str] | None = None):
     order_id = db.query(PosOrderLine.order_id).filter(PosOrderLine.id == int(line_id)).scalar()
     order = db.query(PosOrder).options(selectinload(PosOrder.lines)).filter(PosOrder.id == order_id).with_for_update().populate_existing().first() if order_id else None
     line = next((item for item in order.lines if item.id == int(line_id)), None) if order else None
+    if allowed_stations is not None and (not line or normalize_kds_station(line.prep_station) not in allowed_stations):
+        # Check the exact locked line, not a pre-lock station snapshot.
+        raise PermissionError('Ticket item is not available at your assigned station.')
     if not line:
         raise ValueError('Kitchen line not found.')
     status = str(getattr(payload, 'kitchen_status', payload) or '').strip().lower()

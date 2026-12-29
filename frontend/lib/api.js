@@ -1,5 +1,6 @@
 import { ENABLED as POS_TRAINING, attemptId as trainingAttemptId } from '../components/training/api.js';
 import { createInFlightMutationRegistry, mutationRequestKey } from './requestGuards.mjs';
+import { operatorKey } from './workReturn.mjs';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || '/api').replace(/\/+$/, '');
 const mutationRegistry = createInFlightMutationRegistry();
@@ -195,7 +196,10 @@ export const deleteCatalogItem = (id) => request(`/catalog/items/${id}`, { metho
 export const syncCatalogFromInventory = () => request('/catalog/sync-from-inventory', { method: 'POST' });
 export const fetchRecipeDishes = (params = {}) => request(`/recipes/dishes${qs(params)}`);
 export const fetchRecipeDocuments = (params = {}) => request(`/recipes/${qs(params)}`);
-export const fetchTicketRecipe = (lineId, signal) => request(`/recipes/ticket/${encodeURIComponent(lineId)}`, { signal });
+export function scopedKdsRequest(path, init = {}, operator = null) {
+  return request(path, operator ? {...init, headers:{...init.headers, 'X-POS-Operator': operatorKey(operator)}} : init);
+}
+export const fetchTicketRecipe = (lineId, signal, operator = null) => scopedKdsRequest(`/recipes/ticket/${encodeURIComponent(lineId)}`, { signal }, operator);
 export const fetchRecipePdf = (menuItemId) => blobRequest(`/recipes/${encodeURIComponent(menuItemId)}/pdf`);
 export const uploadRecipePdf = ({ menuItemId, file, title = '', notes = '' }) => request(`/recipes/${encodeURIComponent(menuItemId)}/pdf${qs({ filename: file?.name || 'recipe.pdf', title, notes })}`, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: file });
 export const deleteRecipePdf = (menuItemId) => request(`/recipes/${encodeURIComponent(menuItemId)}`, { method: 'DELETE' });
@@ -255,8 +259,8 @@ export const createCashMovement = async (payload) => {
   return request('/cash-movements', { method: 'POST', body: JSON.stringify(secured) });
 };
 
-export const fetchKitchenTickets = (params = {}) => request(`/kitchen/tickets${qs(params, true)}`);
-export const updateKitchenLineStatus = (id, payload) => request(`/kitchen/lines/${id}/status`, { method: 'POST', body: JSON.stringify(payload) });
+export const fetchKitchenTickets = (params = {}, operator = null) => scopedKdsRequest(`/kitchen/tickets${qs(params, true)}`, {}, operator);
+export const updateKitchenLineStatus = (id, payload, operator = null) => scopedKdsRequest(`/kitchen/lines/${id}/status`, { method: 'POST', body: JSON.stringify(payload) }, operator);
 
 export const fetchOutbox = (params = {}) => request(`/sync/outbox${qs(params)}`);
 export const fetchSyncStatus = () => request('/sync/status');
