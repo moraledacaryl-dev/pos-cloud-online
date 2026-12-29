@@ -14,7 +14,7 @@ function IngredientList({ title, text }) {
   </ul></div>;
 }
 
-export default function TicketRecipeDrawer({ line, onClose }) {
+export default function TicketRecipeDrawer({ line, onClose, operator=null }) {
   const dialog = useRef(null);
   const outsideDown = useRef(false);
   const [recipe, setRecipe] = useState(null);
@@ -30,13 +30,13 @@ export default function TicketRecipeDrawer({ line, onClose }) {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    fetchTicketRecipe(line.line_id, controller.signal).then((value) => {
+    fetchTicketRecipe(line.line_id, controller.signal,operator).then((value) => {
       if (!controller.signal.aborted) setRecipe(value);
     }).catch(() => {
       if (!controller.signal.aborted) setError('Could not load the recipe. The ticket is unchanged.');
     });
     return () => controller.abort();
-  }, [line.line_id, retry]);
+  }, [line.line_id, retry, operator]);
   return (
     <dialog ref={dialog} className="ticket-recipe-drawer" aria-labelledby="ticket-recipe-title"
       onCancel={(event) => { event.preventDefault(); onClose(); }}

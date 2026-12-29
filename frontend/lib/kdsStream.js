@@ -1,4 +1,4 @@
-import { API_BASE, request } from './api';
+import { API_BASE, scopedKdsRequest } from './api';
 
 const DEVICE_STORAGE_KEY = 'pos_kds_device_id';
 
@@ -17,11 +17,11 @@ export function getKdsDeviceId() {
   return value;
 }
 
-export async function createKitchenStreamTicket(station) {
-  return request('/kitchen/stream-ticket', {
+export async function createKitchenStreamTicket(station, operator = null) {
+  return scopedKdsRequest('/kitchen/stream-ticket', {
     method: 'POST',
     body: JSON.stringify({ station: station || null, device_id: getKdsDeviceId() || null }),
-  });
+  }, operator);
 }
 
 export function kitchenStreamUrl(station, ticket) {

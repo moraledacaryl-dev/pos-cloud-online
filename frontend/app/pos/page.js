@@ -1393,7 +1393,7 @@ export default function PosPage() {
               <Link href="/kitchen?station=kitchen" target="_blank" rel="noopener noreferrer" className="terminal-exit-link"
                 aria-label="Kitchen tickets (opens in a new tab)">Kitchen tickets ↗</Link>
             )}
-            {canAccess(user, 'kitchen.view') && (['cafe', 'barista'].includes(user?.role) ||
+            {canAccess(user, 'kitchen.view') && (!Array.isArray(user?.kds_station_scope) || user.kds_station_scope.includes('cafe')) && (['cafe', 'barista'].includes(user?.role) ||
               (user?.role === 'kitchen_barista' && Array.isArray(user.ticket_stations) && user.ticket_stations.includes('cafe'))) && (
               <Link href="/kitchen?station=cafe" target="_blank" rel="noopener noreferrer" className="terminal-exit-link"
                 aria-label="Café tickets (opens in a new tab)">Café tickets ↗</Link>

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_permissions
+from app.api.deps import require_permissions, require_scoped_kds_operator
 from app.db.database import get_db
 from app.services import breakfast_preparation as prep
 from app.services.breakfast_orders import (
@@ -45,14 +45,14 @@ def planning_catalog(db:Session=Depends(get_db),key:str|None=Header(default=None
     try:return prep.catalog(db)
     except ValueError as e:raise HTTPException(503,str(e))
 
-@router.get('/preparation-plan')
+@router.get('/preparation-plan', dependencies=[Depends(require_scoped_kds_operator)])
 def preparation_plan(service_date:date,db:Session=Depends(get_db),user=Depends(require_permissions('kitchen.view'))):
     if not prep.enabled():return {'enabled':False}
     try:return {'enabled':True,**prep.plan(db,service_date,user,call)}
     except PermissionError:raise HTTPException(403,'Breakfast preparation role required.')
     except (ValueError,BreakfastUnavailable) as e:raise HTTPException(503,str(e))
 
-@router.get('/drink-tasks')
+@router.get('/drink-tasks', dependencies=[Depends(require_scoped_kds_operator)])
 def drink_tasks(db:Session=Depends(get_db),user=Depends(require_permissions('kitchen.view'))):
     if not prep.enabled():return []
     try:return prep.tasks(db,user)
@@ -61,7 +61,7 @@ def drink_tasks(db:Session=Depends(get_db),user=Depends(require_permissions('kit
 class DrinkUpdate(BaseModel):
     status:Literal['in_progress','ready','served']
 
-@router.post('/drink-tasks/{task_id}/status')
+@router.post('/drink-tasks/{task_id}/status', dependencies=[Depends(require_scoped_kds_operator)])
 def drink_status(task_id:int,payload:DrinkUpdate,db:Session=Depends(get_db),user=Depends(require_permissions('kitchen.view'))):
     try:return prep.transition(db,task_id,payload.status,user)
     except PermissionError:raise HTTPException(403,'Breakfast drink station required.')
