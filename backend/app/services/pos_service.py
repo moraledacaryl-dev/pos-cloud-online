@@ -2368,6 +2368,24 @@ def create_refund(db: Session, order_id: int, payload: RefundCreate, cashier_use
         db, row, payload, refund_amount, refunded_tender_by_type,
     )
 
+    if row.source_channel == 'after_hours' and any(alloc['is_cash'] and alloc['amount'] > 0 for alloc in allocations):
+        # The original sale session is the only drawer this refund contract
+        # currently records. Do not backdate cash out or recalculate a signed-off
+        # shift after midnight/close. An actual later-day paying drawer requires
+        # a separate, owner-reviewed custody and Accounting reversal contract.
+        original = db.query(RegisterSession).options(selectinload(RegisterSession.register)).filter(
+            RegisterSession.id == row.register_session_id,
+        ).with_for_update().populate_existing().first()
+        if (not original or original.status != 'open' or original.business_date != today_iso()
+                or original.register_id != row.register_id or not original.opened_by_user_id
+                or not original.register or not original.register.is_active
+                or not original.register.accounting_financial_account_id
+                or any(payment.is_cash and payment.accounting_financial_account_id != original.register.accounting_financial_account_id
+                       for payment in row.payments)
+                or any(alloc['is_cash'] and alloc['accounting_financial_account_id'] != original.register.accounting_financial_account_id
+                       for alloc in allocations)):
+            raise ValueError('After-hours cash refund requires owner drawer review. The original shift is closed, stale, or its drawer is no longer verified. Do not pay cash or re-enter the sale. Ask the owner to confirm the current paying drawer and review the reversal in Accounting.')
+
     refund_row = Refund(
         refund_uuid=str(uuid.uuid4()),
         refund_no=f'PENDING-{uuid.uuid4()}',
