@@ -78,6 +78,16 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const [recipeLine, setRecipeLine] = useState(null);
   const recipeOpener = useRef(null);
   const { can, user, loaded } = useCurrentUser();
+  const stationScope=Array.isArray(user?.kds_station_scope)?user.kds_station_scope:null;
+  const allowedStations=useMemo(()=>stationScope===null?STATIONS:STATIONS.filter(item=>stationScope.includes(item.key)),[stationScope]);
+  const [scopeDenied,setScopeDenied]=useState(false);
+  const scopedOperator=stationScope===null?null:user;
+  function blockStaleScope(error){
+    if(stationScope!==null&&(error.status===403||(error.status===409&&error.message?.startsWith('Account changed.')))){
+      setTickets([]);setTicketSelection(null);setRecipeLine(null);setScopeDenied(true);return true;
+    }
+    return false;
+  }
   const canViewRecipe = can('recipes.view');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [lastRefreshAt, setLastRefreshAt] = useState(null);
@@ -94,15 +104,16 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const statuses = currentView.statuses;
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !loaded || selectionInitialized) return;
+    if (typeof window === 'undefined' || !loaded || selectionInitialized || scopeDenied || !allowedStations.length) return;
     const params = new URLSearchParams(window.location.search);
     const requestedStation = params.get('station');
     const requestedView = params.get('view');
-    if (STATIONS.some((item) => item.key === requestedStation)) setStation(requestedStation || '');
-    else if (!initialStation && ['cafe','barista'].includes(String(user?.role || '').toLowerCase())) setStation('cafe');
+    if (allowedStations.some((item) => item.key === requestedStation)) setStation(requestedStation || '');
+    else if (!initialStation && ['cafe','barista'].includes(String(user?.role || '').toLowerCase()) && allowedStations.some(item=>item.key==='cafe')) setStation('cafe');
+    else if (!allowedStations.some(item=>item.key===station))setStation(allowedStations[0].key);
     if (VIEWS.some((item) => item.key === requestedView)) setView(requestedView);
     setSelectionInitialized(true);
-  }, [loaded, user?.role, selectionInitialized, initialStation]);
+  }, [loaded, user?.role, selectionInitialized, initialStation, scopeDenied, allowedStations, station]);
 
   useEffect(() => {
     try { setSoundEnabled(window.localStorage.getItem('pos_kds_sound_enabled_v1') === '1'); } catch { /* preference storage is optional */ }
@@ -137,11 +148,11 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   }
 
   async function loadTickets() {
-    if (!selectionInitialized || requestedSelection.current !== selectionKey) return;
+    if (!selectionInitialized || scopeDenied || requestedSelection.current !== selectionKey) return;
     const requestId = ++requestSequence.current;
     const current = () => requestedSelection.current === selectionKey && requestSequence.current === requestId;
     try {
-      const rows = await fetchKitchenTickets({ station: station || undefined, statuses });
+      const rows = await fetchKitchenTickets({ station: station || undefined, statuses },scopedOperator);
       if (!current()) return;
       const safeRows = Array.isArray(rows) ? rows : [];
       const incoming = safeRows.filter((row) => !seenRef.current.has(row.line_id));
@@ -156,18 +167,21 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
       setLastRefreshAt(new Date());
       setError('');
     } catch (e) {
-      if (current()) setError(e.message || 'Failed to load kitchen tickets.');
+      if (current()) {
+        setError(e.message || 'Failed to load kitchen tickets.');
+        blockStaleScope(e);
+      }
     }
   }
 
-  useEffect(() => { loadTickets().catch(console.error); }, [station, view, soundEnabled, selectionInitialized]);
+  useEffect(() => { loadTickets().catch(console.error); }, [station, view, soundEnabled, selectionInitialized, scopeDenied]);
   useEffect(() => {
     const timer = window.setInterval(() => loadTickets().catch(() => {}), 10000);
     return () => window.clearInterval(timer);
-  }, [station, view, soundEnabled, selectionInitialized]);
+  }, [station, view, soundEnabled, selectionInitialized, scopeDenied]);
 
   useEffect(() => {
-    if (!selectionInitialized) return;
+    if (!selectionInitialized || scopeDenied) return;
     let cancelled = false;
     let es = null;
     let reconnectTimer = null;
@@ -175,7 +189,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     const connect = async () => {
       setConnectionState('connecting');
       try {
-        const grant = await createKitchenStreamTicket(station);
+        const grant = await createKitchenStreamTicket(station,scopedOperator);
         if (cancelled) return;
         es = new EventSource(kitchenStreamUrl(station, grant.ticket));
         streamRef.current = es;
@@ -196,6 +210,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
           if (!cancelled) reconnectTimer = window.setTimeout(() => connect().catch(() => {}), 1500);
         };
       } catch (e) {
+        if(blockStaleScope(e))return;
         setConnectionState('disconnected');
         if (!cancelled) reconnectTimer = window.setTimeout(() => connect().catch(() => {}), 2000);
       }
@@ -208,7 +223,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
       es?.close();
       streamRef.current = null;
     };
-  }, [station, view, selectionInitialized]);
+  }, [station, view, selectionInitialized, scopeDenied]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -239,11 +254,12 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     setLineErrors(previous => ({ ...previous, [lineId]: '' }));
     setNotice('');
     try {
-      await updateKitchenLineStatus(lineId, payload);
+      await updateKitchenLineStatus(lineId, payload,scopedOperator);
       setNotice(successMessage);
       await loadTickets();
       return { ok: true };
     } catch (e) {
+      blockStaleScope(e);
       const message = `${e.message || 'Could not confirm this item update.'} Check the current item status, then retry if needed.`;
       setLineErrors(previous => ({ ...previous, [lineId]: message }));
       return { ok: false, message };
@@ -308,6 +324,8 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     );
   }
 
+  if (loaded && stationScope!==null && (!allowedStations.length || scopeDenied)) return <section className="section stack"><h1>Ticket station unavailable</h1><p role="alert">Ask the owner to check your assigned POS stations, then refresh this page.</p></section>;
+
   return (
     <div className={`kds-page${recipeLine ? ' recipe-open' : ''}`}>
       <audio ref={audioRef} src="/sounds/kds-alert.wav" preload="auto" />
@@ -328,7 +346,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
           <div className="kds-filter-group">
             <span className="kds-filter-label" aria-hidden="true">Station</span>
             <div className="segmented kds-segmented" role="group" aria-label="Station">
-              {STATIONS.map((item) => <button key={item.key || 'all'} type="button" className={`toggle-btn ${station === item.key ? 'on' : ''}`} aria-pressed={station === item.key} onClick={() => setStation(item.key)}>{item.label}</button>)}
+              {allowedStations.map((item) => <button key={item.key || 'all'} type="button" className={`toggle-btn ${station === item.key ? 'on' : ''}`} aria-pressed={station === item.key} onClick={() => setStation(item.key)}>{item.label}</button>)}
             </div>
           </div>
           <div className="kds-filter-group">
@@ -340,7 +358,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
         </div>
       </section>
 
-      <BreakfastPreparationPanel station={station}/>
+      {selectionInitialized&&<BreakfastPreparationPanel station={station} scopeEnforced={stationScope!==null} allowSecondaryDrinks={stationScope!==null&&user?.role==='kitchen'} operator={scopedOperator}/>}
 
       {!!notice && <p className="notice-text">{notice}</p>}
       {!!error && <p className="error-text">{error}</p>}
@@ -392,7 +410,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
           {!grouped.length && <section className="section"><p className="muted">No tickets in this view.</p></section>}
         </section>
       )}
-      {recipeLine && canViewRecipe && <TicketRecipeDrawer key={recipeLine.line_id} line={recipeLine} onClose={() => { setRecipeLine(null); requestAnimationFrame(() => recipeOpener.current?.focus()); }} />}
+      {recipeLine && canViewRecipe && <TicketRecipeDrawer key={recipeLine.line_id} line={recipeLine} operator={scopedOperator} onClose={() => { setRecipeLine(null); requestAnimationFrame(() => recipeOpener.current?.focus()); }} />}
       <ActionModal
         open={!!partialLine}
         title={`Mark ${partialLine?.item_name_snapshot || 'item'} partially ready`}

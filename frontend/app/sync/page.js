@@ -1,7 +1,7 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { fetchOutbox, fetchSyncStatus, runOutboxSync, retryOutboxEvent, unblockOutboxEvent, archiveOutboxEvent, resolveOutboxEvent } from '../../lib/api';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchCategoryCheck, fetchOutbox, fetchSyncStatus, runOutboxSync, retryOutboxEvent, unblockOutboxEvent, archiveOutboxEvent, resolveOutboxEvent } from '../../lib/api';
 import { humanizeCode } from '../../lib/displayLabels.mjs';
 import { explainSyncError, summarizeOutboxRows } from '../../lib/ui_contracts.mjs';
 import ActionModal from '../../components/ActionModal';
@@ -41,6 +41,60 @@ function statusTone(row) {
   if (status === 'suppressed') return 'muted';
   if (['resolved', 'synced'].includes(status)) return 'success';
   return 'info';
+}
+
+function CategoryCheck() {
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const sequence = useRef(0);
+  useEffect(() => {
+    function clear() { sequence.current += 1; setResult(null); setBusy(false); }
+    document.addEventListener('visibilitychange', clear);
+    window.addEventListener('pagehide', clear);
+    return () => {
+      sequence.current += 1;
+      document.removeEventListener('visibilitychange', clear);
+      window.removeEventListener('pagehide', clear);
+    };
+  }, []);
+  useEffect(() => {
+    if (!result) return;
+    const timer = window.setTimeout(() => setResult(null), 60000);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+  async function check() {
+    const id = ++sequence.current;
+    setResult(null);
+    setBusy(true);
+    try {
+      const next = await fetchCategoryCheck();
+      if (id === sequence.current) setResult(next);
+    } catch {
+      if (id === sequence.current) setResult({ unavailable: true });
+    } finally {
+      if (id === sequence.current) setBusy(false);
+    }
+  }
+  return <section className="section" aria-label="POS receipt checks">
+    <div className="toolbar"><h2>Chiller and Ice Cream</h2>
+      <button type="button" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check today’s receipts'}</button>
+    </div>
+    {result?.unavailable && <p role="status">Check unavailable. Review the item mapping and business date.</p>}
+    {result?.receipts && <>
+      <p className="muted">POS orders sold {result.sale_day} · Checked {new Date(result.observed_at).toLocaleTimeString('en-PH', {timeZone:'Asia/Manila'})} Manila</p>
+      {Object.entries(result.holds).map(([reason, count]) => <p key={reason}>{humanizeCode(reason)} · {count}</p>)}
+      {Object.keys(result.holds).length ? <p>Counts held. Review the original orders and refunds.</p> :
+        <div className="card-grid">{[['chiller', 'Chiller'], ['ice_cream', 'Ice Cream']].map(([key, label]) => {
+          const row = result.receipts[key];
+          return <div className="card" key={key}><strong>{label}</strong>
+            <p>{row ? ['cash','gcash','with_refund'].filter(k => row[k]).map(k =>
+              ({cash:'Cash',gcash:'GCash',with_refund:'With refund'})[k] + ' ' + row[k]).join(' · ') : 'No matching POS receipts'}</p>
+            {key === 'ice_cream' && row && <p>Check for overlap before using manual entries.</p>}
+          </div>;
+        })}</div>}
+      <p className="small muted">Receipt counts only. Refunds stay with the original sale. Accounting and manual entries are unchecked.</p>
+    </>}
+  </section>;
 }
 
 export default function SyncPage() {
@@ -242,6 +296,7 @@ export default function SyncPage() {
         </div>
       </section>
 
+      {health?.category_check_enabled && <CategoryCheck />}
       <section className="section">
         <div className="toolbar">
           <div>

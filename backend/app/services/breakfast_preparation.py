@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.models.entities import BreakfastDrinkTask, CatalogItem, PosOrder, PosOrderLine
+from app.services.kds_station_scope import restricted_scope
 from app.services.order_pricing_domain import is_breakfast_catalog_item
 from app.services.permission_service import get_user_permission_keys, has_kitchen_breakfast_cafe_access, operational_role_access
 from app.services.pos_service import today_iso
@@ -27,13 +28,22 @@ def catalog(db):
 def roles(db, user):
     # Primary operational roles have owner-controlled workspace permissions.
     role=str(user.role or '').lower()
+    dual_cafe = role == 'kitchen' and station() == 'cafe' and has_kitchen_breakfast_cafe_access(db, user)
     if role == 'kitchen_barista':
         allowed = user.is_active and 'kitchen.view' in get_user_permission_keys(db, user)
-        return bool(allowed and operational_role_access(db, 'kitchen')['tickets']), bool(allowed and station() == 'cafe' and operational_role_access(db, 'barista')['tickets'])
-    supervisor=role in {'owner','admin','manager'}
-    beverage=role=='barista' or (role=='cafe' and station()=='cafe') or (role=='bar' and station()=='bar')
-    dual_cafe = role == 'kitchen' and station() == 'cafe' and has_kitchen_breakfast_cafe_access(db, user)
-    return supervisor or role=='kitchen', supervisor or beverage or dual_cafe
+        food=bool(allowed and operational_role_access(db, 'kitchen')['tickets'])
+        drink=bool(allowed and station() == 'cafe' and operational_role_access(db, 'barista')['tickets'])
+    else:
+        supervisor=role in {'owner','admin','manager'}
+        beverage=role=='barista' or (role=='cafe' and station()=='cafe') or (role=='bar' and station()=='bar')
+        food,drink=supervisor or role=='kitchen', supervisor or beverage or dual_cafe
+    scope=restricted_scope(db,user)
+    if scope is not None:
+        food=food and 'kitchen' in scope
+        # Preserve the explicitly assigned, existing breakfast-only drink role;
+        # it does not grant ordinary Cafe KDS tickets or terminal access.
+        drink=drink and (station() in scope or (dual_cafe and 'kitchen' in scope))
+    return food,drink
 
 def queue(db,row,authorization,user_id):
     choices=authorization['choices']

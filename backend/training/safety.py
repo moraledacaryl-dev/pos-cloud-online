@@ -24,6 +24,8 @@ def configure(root: Path):
             or k.startswith(("ACCOUNTING_", "INVENTORY_", "OPERATIONS_", "STAFF_", "ACCESS_TOKEN_", "REFRESH_TOKEN_"))
             or "INTEGRATION" in k
             or k.startswith(("PGHOST", "PGDATABASE", "PGUSER", "PGPASSWORD"))
+            or k == "POS_KDS_STATION_SCOPE_JSON"
+            or (k == "POS_KDS_STATION_SCOPE_ENABLED" and v != "false")
         )
     ]
     if forbidden or os.environ.get("ENVIRONMENT", "training") not in {"training", "test"}:
