@@ -1155,6 +1155,12 @@ def create_outbox_event(db: Session, *, aggregate_type: str, aggregate_id: int, 
     suppression_reason = outbox_suppression_reason(event_type, payload)
     existing = db.query(SyncOutboxEvent).filter(SyncOutboxEvent.idempotency_key == key).first()
     if existing:
+        if 'order.finalized' in (existing.event_type, event_type):
+            if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
+                    or existing.aggregate_id != int(aggregate_id)
+                    or json.loads(existing.payload_json) != json.loads(json_dumps(payload))):
+                raise ValueError('Finalized sale evidence changed. Review the original order.')
+            return existing
         if str(event_type).startswith('inventory.'):
             # The Inventory receiver may already have applied this event even
             # when its acknowledgement was lost. Rewriting an outbox payload

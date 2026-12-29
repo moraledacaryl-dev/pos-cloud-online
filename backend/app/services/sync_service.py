@@ -707,9 +707,14 @@ async def _push_room_charge_request(client: httpx.AsyncClient, base: str, config
 
 
 async def _push_order(client: httpx.AsyncClient, base: str, config: dict, payload: dict):
-    path = '/integrations/pos-review/order' if payload.get('breakfast_reservation_id') else config.get('current_erp_pos_order_path') or '/integrations/pos/order'
+    review = '/integrations/pos-review/order'
+    path = config.get('current_erp_pos_order_path')
+    if payload.get('breakfast_reservation_id') or (not path and config.get('current_erp_sales_path') == review):
+        path = review
+    path = path or '/integrations/pos/order'
     lines = [
         {
+            **({'order_line_id': line.get('id'), 'line_total': line.get('line_total')} if path == review else {}),
             'catalog_item_id': line.get('catalog_item_id'),
             'inventory_menu_item_id': line.get('inventory_menu_item_id'),
             'inventory_variant_id': line.get('inventory_variant_id'),

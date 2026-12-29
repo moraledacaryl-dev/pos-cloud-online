@@ -169,9 +169,19 @@ def test_after_hours_mixed_receipt_and_exact_midnight_refunds(setup,monkeypatch,
     # Exact fictional mapping permits only provisional original-sale-day net.
     binding=[]
     for index,line in enumerate(payload['lines']):
-        binding.append({key:line[key] for key in ('catalog_item_id','external_sku_id','external_menu_item_id','item_name_snapshot','prep_station')}|{'category':'chiller' if index==0 else 'other'})
+        binding.append({key:line[key] for key in ('catalog_item_id','external_sku_id','external_menu_item_id','item_name_snapshot','prep_station','sku_code','inventory_variant_id','inventory_menu_item_id')}|{'category':'chiller' if index==0 else 'other'})
     raw=json.dumps({'revision':'fixture-exact','first_day':SALE_DAY,'last_day':NEXT_DAY,'items':binding})
     monkeypatch.setenv('POS_CATEGORY_EVIDENCE_ENABLED','true');monkeypatch.setenv('POS_CATEGORY_MAP_JSON',raw);monkeypatch.setenv('POS_CATEGORY_MAP_SHA256',sha256(raw.encode()).hexdigest())
+    with Session(engine) as db:
+        result=category_sales_evidence.read_pos_day(db,date.fromisoformat(SALE_DAY))
+        assert result['holds'][0]['reason']=='check_inventory_sync'
+        # Simulate acknowledgement only. No external calls, no evidence of actual costs.
+        stock=db.query(SyncOutboxEvent).filter_by(event_type='inventory.sale_completed').one()
+        stock.status='synced'
+        stock.synced_at=SALE_DAY+'T22:00:00'
+        # Historical identity must not change when today's editable catalog changes.
+        db.get(CatalogItem,ids['items'][0]).sku_code='FIX-CHANGED'
+        db.commit()
     with Session(engine) as db:
         result=category_sales_evidence.read_pos_day(db,date.fromisoformat(SALE_DAY))
         assert result['holds']==[] and result['categories']['chiller']=={'state':'pending_accounting','pos_net_centavos':5000,'verified_centavos':None}
@@ -186,9 +196,14 @@ def test_after_hours_mixed_receipt_and_exact_midnight_refunds(setup,monkeypatch,
     posted=[]
     class FakeClient:
         async def post(self,url,json):posted.append((url,json));return SimpleNamespace(status_code=200)
-    asyncio.run(sync_service._push_order(FakeClient(),'https://accounting.fixture',{'current_erp_pos_order_path':'/integrations/pos-review/order'},payload))
+    from app.services.accounting_review_defaults import REVIEW_ROUTE_DEFAULTS
+    asyncio.run(sync_service._push_order(FakeClient(),'https://accounting.fixture',REVIEW_ROUTE_DEFAULTS,payload))
+    assert posted[0][0]=='https://accounting.fixture/integrations/pos-review/order'
     assert len(posted)==1 and posted[0][1]['external_id']==payload['order_uuid'] and posted[0][1]['order_date']==SALE_DAY
     assert len(posted[0][1]['lines'])==3
+    for source, sent in zip(payload['lines'], posted[0][1]['lines']):
+        assert sent['order_line_id'] == source['id'] and sent['line_total'] == source['line_total']
+        assert sent['inventory_variant_id'] == source['inventory_variant_id'] and sent['sku_code'] == source['sku_code']
 
 
 def test_mixed_receipt_with_local_line_is_visible_to_owner_as_suppressed_not_synced(setup):
@@ -201,3 +216,85 @@ def test_mixed_receipt_with_local_line_is_visible_to_owner_as_suppressed_not_syn
     receipt=[row for row in rows if row['event_type']=='order.finalized' and row['aggregate_id']==order['id']]
     assert len(receipt)==1 and receipt[0]['status']=='suppressed' and receipt[0]['stored_status']=='suppressed'
     assert 'POS-local catalog line' in receipt[0]['suppressed_reason'] and receipt[0]['synced_at'] is None
+
+
+def test_owner_receipt_checks_original_sku_and_stock_handoff(setup, monkeypatch):
+    client, engine, actor, ids, clock = setup
+    _, order, _, payload = sale(client, engine, ids, 'gcash')
+    monkeypatch.setattr(sync, 'SessionLocal', lambda: Session(engine))
+    monkeypatch.setattr(sync, 'datetime', after_hours.datetime)
+    for flag in ('POS_CATEGORY_EVIDENCE_ENABLED', 'POS_CATEGORY_OWNER_CHECK_ENABLED'):
+        monkeypatch.setenv(flag, 'true')
+    keys = ('catalog_item_id', 'external_sku_id', 'external_menu_item_id', 'item_name_snapshot',
+            'prep_station', 'sku_code', 'inventory_variant_id', 'inventory_menu_item_id')
+    items = [{k: line[k] for k in keys} | {'category':'chiller'} for line in payload['lines']]
+
+    def bind(rows):
+        raw = json.dumps(dict(revision='fictional', first_day=SALE_DAY, last_day=SALE_DAY, items=rows))
+        monkeypatch.setenv('POS_CATEGORY_MAP_JSON', raw)
+        monkeypatch.setenv('POS_CATEGORY_MAP_SHA256', sha256(raw.encode()).hexdigest())
+
+    def check(hold=None):
+        response = client.get('/sync/category-check')
+        assert response.status_code == 200, response.text
+        assert 'FIX-' not in response.text and 'sku_code' not in response.text
+        result = response.json()
+        if hold:
+            assert result['holds'] == {hold: 1}
+            assert result['receipts'] == {'chiller':None, 'ice_cream':None}
+        else:
+            assert result['holds'] == {}
+            assert result['receipts']['chiller'] == {'gcash':1}
+
+    bind(items)
+    assert client.get('/sync/category-check').status_code == 403
+    actor['role'] = 'owner'
+    check('check_inventory_sync')
+    with Session(engine) as db:
+        stock = db.query(SyncOutboxEvent).filter_by(event_type='inventory.sale_completed').one()
+        stock.status, stock.synced_at = 'synced', SALE_DAY+'T23:56:00'
+        original = stock.payload_json
+        db.commit()
+        check()
+        for field in ('sku_code', 'inventory_variant_id', 'external_sku_id'):
+            bind([dict(items[0], category='ice_cream', **{field:items[1][field]}), *items[1:]])
+            check('review_duplicate_sku_mapping')
+        bind([dict(items[0], inventory_variant_id='wrong'), *items[1:]])
+        check('review_sale_sku_and_variant')
+        bind(items)
+        for field, value in [('quantity', 1), ('external_product_id', 'wrong')]:
+            bad = json.loads(original)
+            bad['lines'][0][field] = value
+            stock.payload_json = json.dumps(bad)
+            db.commit()
+            check('check_inventory_sku_and_quantity')
+        stock.payload_json = original
+        final = db.query(SyncOutboxEvent).filter_by(event_type='order.finalized').one()
+        status, snapshot = final.status, final.payload_json
+        final.status = 'suppressed'
+        db.commit()
+        check('check_accounting_order_delivery')
+        final.status = status
+        changed = json.loads(snapshot)
+        changed['lines'][0]['line_total'] += 1
+        final.payload_json = json.dumps(changed)
+        db.commit()
+        check('check_sale_line')
+        final.payload_json = snapshot
+        db.commit()
+        kwargs = dict(aggregate_type='order', aggregate_id=order['id'], event_type='order.finalized')
+        event = pos_service.create_outbox_event(db, **kwargs, payload=payload)
+        modified = json.loads(event.payload_json)
+        modified['lines'][0]['sku_code'] = 'wrong'
+        with pytest.raises(ValueError, match='Finalized sale evidence'):
+            pos_service.create_outbox_event(db, **kwargs, payload=modified)
+        assert json.loads(event.payload_json) == payload
+        db.commit()
+        check()
+        pos_service.create_outbox_event(db, **kwargs, payload=payload, idempotency_key='extra-final')
+        db.commit()
+        check('check_sale_and_inventory_events')
+        pos_service.create_outbox_event(db, aggregate_type='order', aggregate_id=order['id'],
+                                        event_type='inventory.sale_voided', payload={})
+        db.commit()
+        check('review_sale_reversal')
