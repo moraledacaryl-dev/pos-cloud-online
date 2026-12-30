@@ -8,7 +8,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
+from starlette.requests import Request
 
+from app.api.chiller_source import chiller_candidates
 from app.db.database import Base
 from app.models.entities import CashMovement, CatalogItem, Outlet, Register, SyncOutboxEvent, User
 from app.schemas.common import OrderCreate, OrderPaymentCreate, OrderPayPayload, RefundCreate, RefundLineCreate, RegisterSessionOpen
@@ -228,3 +230,62 @@ def test_incomplete_stale_or_ambiguous_sources_do_not_return_candidates(source, 
         elif case == 'disabled':
             monkeypatch.delenv('POS_CATEGORY_EVIDENCE_ENABLED')
     assert read(source) is None
+
+
+KEY = 'Fict-Source-9L2uNq5zJ8vT1sD7wC0bR3xA'
+
+
+def chiller_request(*, key=KEY, peer='127.0.0.1', forwarded=False, query=b'', duplicate=False):
+    headers = [(b'x-pos-chiller-manifest-key', key.encode())] if key else []
+    if duplicate:
+        headers *= 2
+    if forwarded:
+        headers.append((b'x-forwarded-for', b'127.0.0.1'))
+    return Request({'type': 'http', 'method': 'GET', 'scheme': 'http',
+                    'path': '/api/integrations/accounting/chiller-settlement-candidates',
+                    'query_string': query, 'headers': headers,
+                    'client': (peer, 1234), 'server': ('127.0.0.1', 8100)})
+
+
+def bind_private_chiller(monkeypatch):
+    monkeypatch.setenv('POS_CHILLER_SOURCE_ENABLED', 'true')
+    monkeypatch.setenv('POS_CHILLER_SOURCE_PROPERTY_ID', '253718')
+    monkeypatch.setenv('POS_CHILLER_SOURCE_MAPPING_REVISION', 'fictional-chiller-v1')
+    monkeypatch.setenv('POS_CHILLER_MANIFEST_KEY', KEY)
+
+
+def test_private_chiller_handoff_real_pos_snapshot(source, monkeypatch):
+    bind_private_chiller(monkeypatch)
+    with Session(source['engine']) as db:
+        assert chiller_candidates(chiller_request(), db).status_code == 503
+    sale(source, tender='cash', refund_qty=1)
+    sale(source, refund_qty=1)
+    with Session(source['engine']) as db:
+        response = chiller_candidates(chiller_request(), db)
+        assert response.status_code == 200
+        assert response.headers['cache-control'] == 'private, no-store'
+        result = json.loads(response.body)
+        assert result['property_id'] == '253718'
+        assert len(result['candidates']['receipts']) == 2
+        assert all(r['pos_net_centavos'] == 2500 for r in result['candidates']['receipts'])
+    monkeypatch.setenv('POS_CHILLER_SOURCE_MAPPING_REVISION', 'different')
+    with Session(source['engine']) as db:
+        assert chiller_candidates(chiller_request(), db).status_code == 503
+
+
+def test_chiller_handoff_refuses_public_forwarded_wrong_or_aliased_key(source, monkeypatch):
+    bind_private_chiller(monkeypatch)
+    for req, code in [(chiller_request(peer='192.0.2.1'), 404), (chiller_request(forwarded=True), 404),
+                      (chiller_request(query=b'day=2026-01-01'), 404), (chiller_request(key='wrong'), 401),
+                      (chiller_request(key=None), 401), (chiller_request(duplicate=True), 401)]:
+        with Session(source['engine']) as db:
+            response = chiller_candidates(req, db)
+            assert response.status_code == code
+            assert response.headers['cache-control'] == 'private, no-store'
+            assert 'receipts' not in json.loads(response.body)
+    monkeypatch.setenv('POS_RECEPTION_SUMMARY_KEY', KEY)
+    with Session(source['engine']) as db:
+        assert chiller_candidates(chiller_request(), db).status_code == 503
+    monkeypatch.setenv('POS_CHILLER_SOURCE_ENABLED', 'false')
+    with Session(source['engine']) as db:
+        assert chiller_candidates(chiller_request(), db).status_code == 404
