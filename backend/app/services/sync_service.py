@@ -58,7 +58,8 @@ def _serialize_outbox_event(row: SyncOutboxEvent) -> dict:
         'aggregate_id': row.aggregate_id,
         'event_type': row.event_type,
         'idempotency_key': row.idempotency_key,
-        'payload_json': manual_room_posting_assertion.public_payload(row),
+        'payload_json': ('{}' if row.event_type == register_close_evidence.STRICT_EVENT
+                         else manual_room_posting_assertion.public_payload(row)),
         'status': row.status,
         'retry_count': row.retry_count,
         'next_retry_at': row.next_retry_at,
@@ -838,13 +839,22 @@ async def _push_reconciliation(client: httpx.AsyncClient, base: str, config: dic
             {'line_label': 'Counted Cash', 'amount': payload['closing_actual_cash'], 'notes': 'Submitted by Dedicated POS', 'sort_order': 0},
         ],
     }
+    if 'close_identity' in payload:
+        if path != register_close_evidence.REVIEW_PATH or not register_close_evidence.enabled():
+            raise ValueError(register_close_evidence.SOURCE)
+        path += '/v2'
+        mapped['currency'] = 'PHP'
+        mapped['close_identity'] = {k: payload['close_identity'][k] for k in ('version', 'event_uuid', 'closer_staff_id')}
     # A legacy row cannot acknowledge delivery to the reference-only review inbox.
     review = _is_review_intake(path)
     if not review:
         lookup = config.get('current_erp_reconciliations_lookup_path') or path
         if await _current_erp_reconciliation_exists(client, base, lookup, mapped):
             return None
-    response = await client.post(_join(base, path), json=mapped)
+    if 'close_identity' in mapped:
+        response = await client.post(_join(base, path), json=mapped, follow_redirects=False)
+    else:
+        response = await client.post(_join(base, path), json=mapped)
     if not 200 <= response.status_code < 300:
         if response.status_code in {400, 403, 404, 409, 422}:
             raise ValueError('Accounting held the register close. Check the original count and drawer mapping.')
@@ -927,7 +937,7 @@ async def run_outbox_sync(db: Session, limit: int = 25) -> dict:
                     res = await _push_order(client, base, config, payload)
                 elif row.event_type == 'order.voided' and config.get('sync_orders', True):
                     res = await _push_order_void(client, base, config, payload)
-                elif row.event_type == 'session.closed' and config.get('sync_reconciliations', True):
+                elif row.event_type in register_close_evidence.CLOSE_EVENTS and config.get('sync_reconciliations', True):
                     res = await _deliver_close(db, row, client, base, config, payload)
                 else:
                     row.status = 'blocked'
@@ -1061,7 +1071,7 @@ async def retry_outbox_event(db: Session, event_id: int) -> dict:
                 res = await _push_order(client, base, config, payload)
             elif row.event_type == 'order.voided' and config.get('sync_orders', True):
                 res = await _push_order_void(client, base, config, payload)
-            elif row.event_type == 'session.closed' and config.get('sync_reconciliations', True):
+            elif row.event_type in register_close_evidence.CLOSE_EVENTS and config.get('sync_reconciliations', True):
                 res = await _deliver_close(db, row, client, base, config, payload)
             else:
                 row.status = 'blocked'

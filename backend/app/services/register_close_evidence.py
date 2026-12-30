@@ -1,9 +1,13 @@
 """Bind an Accounting acknowledgement to one POS count. Delivery never confers approval."""
 import json
+import os
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from uuid import UUID
 
-from app.models.entities import Register, RegisterSession
+from app.models.entities import Register, RegisterSession, User
+from app.models.staff_identity import PosUserStaffLink, StaffIdentity
+from app.services.staff_identity_service import _source_timestamp
 
 SOURCE = 'Register close evidence is incomplete or changed. Review the original POS shift.'
 CONFLICT = 'Accounting close receipt does not match. Review the original count before retrying.'
@@ -11,6 +15,52 @@ CONFLICT = 'Accounting close receipt does not match. Review the original count b
 
 def _id(value):
     return type(value) is int and value > 0
+
+
+STRICT_EVENT = 'session.closed.v2'
+CLOSE_EVENTS = ('session.closed', STRICT_EVENT)
+REVIEW_PATH = '/integrations/pos-review/reconciliation'
+
+
+def enabled():
+    return os.getenv('POS_REGISTER_CLOSE_V2_ENABLED') == 'true'
+
+
+def capture(db, user_id, event_uuid):
+    # A missing close-time link is permanent for this event. Never fill it on retry.
+    if not _id(user_id):
+        return None
+    rows = db.query(PosUserStaffLink, StaffIdentity).join(
+        StaffIdentity, PosUserStaffLink.staff_identity_id == StaffIdentity.id
+    ).join(User, PosUserStaffLink.user_id == User.id).filter(
+        User.id == user_id, User.is_active.is_(True), User.must_change_password.is_(False),
+        StaffIdentity.is_active.is_(True)).populate_existing().limit(2).all()
+    if len(rows) != 1:
+        return None
+    link, staff = rows[0]
+    if (not _id(staff.source_staff_id) or not staff.employee_code.strip()
+            or not (staff.last_external_id or '').strip() or not _source_timestamp(staff.last_synced_at_text)):
+        return None
+    return dict(version=2, event_uuid=event_uuid, closer_staff_id=staff.source_staff_id,
+                link_id=link.id, identity_id=staff.id, employee_code=staff.employee_code)
+
+
+def _verify_identity(db, event, payload):
+    if event.event_type != STRICT_EVENT:
+        if 'close_identity' in payload:
+            raise ValueError(SOURCE)
+        return
+    snapshot = payload.get('close_identity')
+    if not enabled() or not isinstance(snapshot, dict) or not isinstance(event.event_uuid, str):
+        raise ValueError(SOURCE)
+    try:
+        original = UUID(event.event_uuid)
+    except ValueError:
+        raise ValueError(SOURCE) from None
+    current = capture(db, payload.get('closed_by_user_id'), event.event_uuid)
+    if (original.version != 4 or str(original) != event.event_uuid
+            or json.dumps(current, sort_keys=True) != json.dumps(snapshot, sort_keys=True)):
+        raise ValueError(SOURCE)
 
 
 def _amount(value, *, signed=False):
@@ -55,6 +105,7 @@ def validate_count(payload):
 
 def verify_source(db, event, payload, *, acknowledge=False):
     """Use persisted close values, never today's register balance or the server date."""
+    _verify_identity(db, event, payload)
     if (event.aggregate_type != 'register_session' or not _id(payload.get('session_id'))
             or payload['session_id'] != event.aggregate_id or not _id(payload.get('register_id'))
             or event.idempotency_key != f'session.closed:{event.aggregate_id}'):
@@ -92,10 +143,22 @@ def verify_review(row, sent):
     day = sent['reconciliation_date']
     event = 'pos:register_reconciliation:' + code
     try:
+        key = event
+        if 'close_identity' in sent:
+            identity = sent['close_identity']
+            key = 'pos:register_close_uuid:' + identity['event_uuid']
+            expected = dict(version=2, source_event_id=event, currency_at_intake='PHP',
+                            pos_event_uuid=identity['event_uuid'], closer_staff_id=identity['closer_staff_id'],
+                            reviewer_staff_id=None, independent_review='unavailable', owner_review_recorded=None,
+                            review_state='ready_for_review', cash_posting='unverified')
+            proof = row['register_close_receipt']
+            if (row['status'] != 'ready_for_review'
+                    or json.dumps({k: proof[k] for k in expected}, sort_keys=True) != json.dumps(expected, sort_keys=True)):
+                raise ValueError
         links = row['proposed_links']
         validation = row['validation']
         if (not _id(row['id']) or row['source_app'] != 'pos' or row['source_entity_type'] != 'register_reconciliation'
-                or row['source_event_id'] != event or row['idempotency_key'] != event
+                or row['source_event_id'] != event or row['idempotency_key'] != key
                 or not _id(row['source_revision']) or row['source_revision'] != 1
                 or row['financial_effect'] != 'reference_only' or row['currency'] != 'PHP'
                 or not _id(row['proposed_account_id']) or row['proposed_account_id'] != sent['financial_account_id']
