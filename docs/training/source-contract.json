@@ -77,7 +77,7 @@
     "backend/app/workers/sync_worker.py": "43fca12ae0bd4909639b1144e35b73b2fe8981fb980af8d843edc62f63c40810",
     "backend/scripts/pass16_migration_cycle.py": "efd55943e57441c658498f61f8275da7988d30d7a8a36bea2445de8fe4b60e75",
     "frontend/app/account/page.js": "56306e46853493c57d6656079f22bd0eb36b24cb3e31b99af9dc18c51e8fce67",
-    "frontend/app/breakfast/page.js": "27aab90ef4ef43dd0f7a925c9abc1f441ebbec772190fb7650fd211a5d1b905a",
+    "frontend/app/breakfast/page.js": "d1fdea0a463ba0025debd84eb437f7c1fd6ad6c04bc8e33ea6e16eda3b01f9f8",
     "frontend/app/dashboard/page.js": "97fc495a58d66babddbac4298458f6a4275f81a4baf3739fcd5c80d6399235a7",
     "frontend/app/kitchen/page.js": "2c1524de8ed860187644a515bdf033a2f1e02814d9b81a209a08587c0b7b34f5",
     "frontend/app/login/page.js": "589195aba0d9b859aa9db7a16c2097f76465aaf93ae35b6ad5927b9fa329d53a",
