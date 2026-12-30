@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import Base
 from app.models.entities import Outlet, Register, RegisterSession, SyncOutboxEvent, User
+from app.models.staff_identity import PosUserStaffLink, StaffIdentity
 from app.schemas.common import RegisterSessionClose, RegisterSessionOpen
 from app.services import sync_service as sync
 from app.services.pos_service import close_register_session, open_register_session
@@ -52,8 +53,20 @@ class Accounting:
         assert url == BASE + '/reconciliations'
         return httpx.Response(200, json=self.rows)
 
-    async def post(self, url, json):
+    async def post(self, url, json, *, follow_redirects=None):
         self.posts.append(deepcopy(json))
+        if url == BASE + REVIEW + '/v2':
+            assert follow_redirects is False
+            if self.review is None:
+                self.review = receipt(json)
+                identity = json['close_identity']
+                self.review['idempotency_key'] = 'pos:register_close_uuid:' + identity['event_uuid']
+                self.review['register_close_receipt'] = dict(
+                    version=2, pos_event_uuid=identity['event_uuid'], closer_staff_id=identity['closer_staff_id'],
+                    source_event_id=self.review['source_event_id'], review_state='ready_for_review',
+                    cash_posting='unverified', currency_at_intake='PHP', reviewer_staff_id=None,
+                    independent_review='unavailable', owner_review_recorded=None)
+            return httpx.Response(self.status, json=self.review)
         if url == BASE + REVIEW:
             # A replay can return the original review even when evidence differs.
             if self.review is None:
@@ -66,6 +79,18 @@ class Accounting:
 
 @pytest.fixture
 def shift(monkeypatch):
+    yield from make_shift(monkeypatch)
+
+
+def link(db):
+    db.add(StaffIdentity(id=22, is_active=True, source_staff_id=701, employee_code='FX1', display_name='Fixture',
+                         last_external_id='import-1', last_synced_at_text='2026-10-08T01:00:00Z'))
+    db.flush()
+    db.add(PosUserStaffLink(user_id=3, staff_identity_id=22))
+    db.commit()
+
+
+def make_shift(monkeypatch, *, strict=False, linked=False):
     engine = create_engine('sqlite://')
     Base.metadata.create_all(engine)
     with Session(engine) as db:
@@ -73,10 +98,14 @@ def shift(monkeypatch):
                     Outlet(id=1, code='F', name='Fixture'),
                     Register(id=1, outlet_id=1, name='Fixture till', code='FX', accounting_financial_account_id=42)])
         db.commit()
+        if strict:
+            monkeypatch.setenv('POS_REGISTER_CLOSE_V2_ENABLED', 'true')
+        if linked:
+            link(db)
         opened = open_register_session(db, RegisterSessionOpen(register_id=1, business_date=DAY, shift_name='Day'), user_id=3)
         close_register_session(db, opened['id'], RegisterSessionClose(
             closing_actual_cash='25.50', denomination_lines=[dict(line_label='Coins', amount='25.50')]), user_id=3)
-        event = db.query(SyncOutboxEvent).filter_by(event_type='session.closed').one()
+        event = db.query(SyncOutboxEvent).filter_by(event_type='session.closed.v2' if strict else 'session.closed').one()
         client = Accounting()
         monkeypatch.setattr(sync, 'get_sync_config', lambda db: CONFIG)
         monkeypatch.setattr(sync.httpx, 'AsyncClient', lambda **kwargs: client)
@@ -196,3 +225,86 @@ def test_shift_reopened_while_accounting_reply_in_flight(shift):
     assert event.status == 'blocked' and not event.synced_at
     assert asyncio.run(sync.retry_outbox_event(db, event.id))['blocked']
     assert len(client.posts) == 1
+
+
+@pytest.fixture
+def strict_shift(monkeypatch):
+    yield from make_shift(monkeypatch, strict=True, linked=True)
+
+
+def test_strict_close_exact_replay(strict_shift):
+    db, event, client = strict_shift
+    client.status = 503
+    assert asyncio.run(sync.run_outbox_sync(db))['failed'] == 1
+    client.status = 200
+    assert asyncio.run(sync.retry_outbox_event(db, event.id))['synced'] == 1
+    assert client.posts[0] == client.posts[1]
+    assert client.posts[0]['close_identity'] == dict(version=2, closer_staff_id=701, event_uuid=event.event_uuid)
+    assert client.posts[0]['currency'] == 'PHP'
+    assert sync._serialize_outbox_event(event)['payload_json'] == '{}'
+
+
+def test_legacy_never_enriched(shift, monkeypatch):
+    db, event, client = shift
+    link(db)
+    monkeypatch.setenv('POS_REGISTER_CLOSE_V2_ENABLED', 'true')
+    assert asyncio.run(sync.run_outbox_sync(db))['synced'] == 1
+    assert 'close_identity' not in client.posts[0]
+
+
+def test_no_posthoc_link(monkeypatch):
+    for db, event, client in make_shift(monkeypatch, strict=True):
+        link(db)
+        assert asyncio.run(sync.run_outbox_sync(db))['blocked'] == 1
+        assert client.posts == []
+
+
+@pytest.mark.parametrize('change', ['disabled', 'legacy', 'uuid', 'missing', 'staff', 'inactive', 'source'])
+def test_strict_no_downgrade(strict_shift, monkeypatch, change):
+    db, event, client = strict_shift
+    if change == 'disabled':
+        monkeypatch.delenv('POS_REGISTER_CLOSE_V2_ENABLED')
+    elif change == 'legacy':
+        monkeypatch.setitem(CONFIG, 'current_erp_reconciliation_path', '/reconciliations')
+    elif change == 'uuid':
+        event.event_uuid = '4084d25f-1742-482a-804c-bb811bc43015'
+    elif change == 'missing':
+        payload = json.loads(event.payload_json)
+        del payload['close_identity']
+        event.payload_json = json.dumps(payload)
+    elif change == 'staff':
+        db.get(StaffIdentity, 22).source_staff_id = 702
+    elif change == 'inactive':
+        db.get(User, 3).is_active = False
+    else:
+        db.get(StaffIdentity, 22).last_external_id = None
+    db.commit()
+    assert asyncio.run(sync.run_outbox_sync(db))['blocked'] == 1
+    assert client.posts == []
+
+
+@pytest.mark.parametrize('change', [{'closer_staff_id': 702}, {'pos_event_uuid': None}, {'reviewer_staff_id': 701},
+                                    {'owner_review_recorded': True}, {'version': 1}])
+def test_strict_refuses_wrong_ack(strict_shift, change):
+    db, event, client = strict_shift
+    client.status = 503
+    assert asyncio.run(sync.run_outbox_sync(db))['failed'] == 1
+    client.status = 200
+    client.review['register_close_receipt'].update(change)
+    assert asyncio.run(sync.retry_outbox_event(db, event.id))['blocked'] == 1
+    assert not event.synced_at
+
+
+def test_strict_recheck_before_ack(strict_shift):
+    db, event, client = strict_shift
+    send = client.post
+
+    async def while_sending(*args, **kwargs):
+        result = await send(*args, **kwargs)
+        db.get(StaffIdentity, 22).is_active = False
+        db.flush()
+        return result
+
+    client.post = while_sending
+    assert asyncio.run(sync.run_outbox_sync(db))['blocked'] == 1
+    assert len(client.posts) == 1 and not event.synced_at
