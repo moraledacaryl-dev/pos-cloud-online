@@ -1,0 +1,7 @@
+# Accounting booking mirror identity on POS in-house snapshots
+
+The existing authenticated Accounting calendar now optionally adds a versioned linked-provider-mirror identity. POS validates exact source, property, booking/local ID, dates, timestamp and status before storing proof, and rejects mixed/duplicate/changing/older evidence. No provider call or financial posting. Legacy booking reference remains for display. Non-provider and old rows are unverified; local Accounting fallback is explicitly unavailable. Missing or stale response does not preserve current proof. Same binding may refresh; a different prior anchor is held even across repeated refresh. A manual snapshot edit invalidates proof; its original server-owned anchor is retained. Existing human snapshot serializers expose only status/provenance time, not extra provider IDs. Canonical selection never uses a client-supplied reference over a snapshot.
+
+The two nullable fields extend the existing snapshot, with no backfill or automatic promotion of historical rows. Migration downgrade is blocked if protected provenance exists. Room-charge initial outbox delivery format/identity and existing queued payloads are unchanged; manual completion assertion is a separate future source contract. This proves the existing Accounting-linked mirror only, not a provider invoice acknowledgement, room availability, in-house presence, payment or journal completion.
+
+No deployment, live schema migration, change to permissions/keys or production data has been performed by this source draft.

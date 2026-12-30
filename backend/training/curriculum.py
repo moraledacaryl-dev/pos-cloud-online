@@ -125,6 +125,7 @@ lesson(
     "Start with the items, then attach the order for {guest} to {table}. Use {qty} {item}, {pax} guests and note {note}. Save the draft.",
     [
         "Choose Start Order First.",
+        "Search for {item}. If the category has no matches, tap Search all categories. Clear search removes the search text and keeps your order.",
         "Add {qty} {item}.",
         "Choose Assign Table and select {table}.",
         "Enter {guest} and {pax} guests; enter {note} in the item’s Special Request.",
@@ -132,9 +133,9 @@ lesson(
     ],
     "Assign the table before holding or leaving a dine-in order unpaid.",
     "If the table is occupied, open its existing order before creating another.",
-    "There is already an unpaid order for this table. What should you check first?",
-    "Open that order and confirm whether these items belong to it.",
-    ["Create another order immediately.", "Move the existing order to a different table without asking."],
+    "You confirmed the table’s unpaid order. The next dish has no matches in Mains. What should you do?",
+    "Keep the same order and tap Search all categories to look for the dish.",
+    ["Start a second order for the dish.", "Assume the dish is sold out and pick a substitute."],
 )
 lesson(
     "edit-order",
@@ -386,7 +387,9 @@ lesson(
     "/kitchen",
     "Find {guest}’s ticket at {table}. Read the quantity and special instruction before preparation.",
     [
-        "Open Tickets. Choose your assigned station (Kitchen, Bar or Expo at the pass). Station buttons filter tickets, not permissions.",
+        "Open Tickets. Choose your assigned station (Kitchen, Cafe, Bar or Expo at the pass). Buttons filter tickets without changing access.",
+        "Wait while you see “Loading tickets…”. If you see “Tickets unavailable”, tap Refresh. Never enter the order again.",
+        "“No tickets in this view.” means only this view is empty. Check the station and view. “No new” can still mean older tickets are waiting.",
         "Find {table} and the assigned item.",
         "Read its quantity and special instruction.",
         "Tap Recipe to check the ingredients for one order and the service steps.",
@@ -395,9 +398,9 @@ lesson(
     ],
     "Read the ticket before starting. Start records that preparation is in progress.",
     "If the station, item or recipe link is wrong, missing or on hold, ask the lead. Work only on your assigned station.",
-    "When should you choose Start?",
-    "When you have read the ticket and preparation is beginning.",
-    ["On every new ticket immediately, whether work has begun or not.", "After service just to clear the ticket."],
+    "Cafe shows “Tickets unavailable” while you expect a drink order. What should you do?",
+    "Tap Refresh, check the station and view, then read the ticket. Tap Start when you begin making the drink.",
+    ["Enter the order again and tap Start.", "Assume the queue is empty and move on."],
 )
 
 lesson(

@@ -19,6 +19,7 @@ from app.models.entities import (
     RoomChargePosting,
     SyncOutboxEvent,
 )
+from app.services import booking_provider_identity, manual_room_posting_assertion
 from app.services.inventory_integration import INVENTORY_EVENT_TYPES, run_inventory_outbox_sync
 from app.services.operations_integration import OPERATIONS_EVENT_PREFIX, run_operations_outbox_sync
 from app.services.pos_service import normalize_kds_station, now_iso, save_setting_json, setting_json
@@ -57,12 +58,13 @@ def _serialize_outbox_event(row: SyncOutboxEvent) -> dict:
         'aggregate_id': row.aggregate_id,
         'event_type': row.event_type,
         'idempotency_key': row.idempotency_key,
-        'payload_json': row.payload_json,
+        'payload_json': manual_room_posting_assertion.public_payload(row),
         'status': row.status,
         'retry_count': row.retry_count,
         'next_retry_at': row.next_retry_at,
         'last_attempt_at': row.last_attempt_at,
-        'last_error': row.last_error,
+        'last_error': ('Manual posting assertion held; review its source.' if row.last_error else None)
+        if row.event_type == manual_room_posting_assertion.EVENT else row.last_error,
         'synced_at': row.synced_at,
         'created_at': row.created_at.isoformat() if row.created_at else None,
     }
@@ -194,7 +196,14 @@ async def sync_in_house_bookings_from_accounting(
     created = updated = skipped = deactivated = 0
     seen_keys: set[tuple[str, str]] = set()
     inactive_statuses = {'cancelled', 'canceled', 'no_show', 'noshow'}
-    for booking in bookings:
+    observed = datetime.now(timezone.utc)
+    identities = booking_provider_identity.hold_changed_known_bindings(
+        db, booking_provider_identity.for_calendar(bookings, now=observed),
+    )
+    for booking, identity in zip(bookings, identities):
+        if not isinstance(booking, dict):
+            skipped += 1
+            continue
         check_in = _parse_date(booking.get('check_in'))
         check_out = _parse_date(booking.get('check_out'))
         if not check_in or not check_out:
@@ -211,6 +220,8 @@ async def sync_in_house_bookings_from_accounting(
             continue
         external_id = str(booking.get('external_booking_id') or '').strip()
         source_key = external_id or f"accounting:{booking.get('id')}"
+        if not external_id:
+            identity = booking_provider_identity.unavailable('local_fallback')
         status = str(booking.get('status') or 'confirmed').strip() or 'confirmed'
         is_active = status.lower() not in inactive_statuses
         current = first
@@ -245,6 +256,7 @@ async def sync_in_house_bookings_from_accounting(
             if room_code and room_display_name and room_code != room_display_name:
                 note_parts.append(f"room code {room_code}")
             row.notes = '; '.join(part.strip() for part in note_parts if part.strip())
+            booking_provider_identity.persist(row, identity, now=observed)
             db.add(row)
             current += timedelta(days=1)
 
@@ -259,6 +271,7 @@ async def sync_in_house_bookings_from_accounting(
         key = (row.stay_date, row.beds24_booking_id or '')
         if key not in seen_keys and row.is_active:
             row.is_active = False
+            booking_provider_identity.invalidate(row, 'missing_from_calendar')
             db.add(row)
             deactivated += 1
     summary = {
@@ -686,7 +699,10 @@ async def _push_room_charge_request(client: httpx.AsyncClient, base: str, config
     posting = (payload or {}).get('room_charge_posting') or {}
     if not posting:
         return None
-    path = config.get('current_erp_pos_room_charge_path') or '/integrations/pos/room-charge'
+    # Room charges use the same review-first intake as other POS financial
+    # evidence. The old implicit /integrations/pos/room-charge route is not
+    # present in current Accounting. Preserve an explicitly configured route.
+    path = str(config.get('current_erp_pos_room_charge_path') or '').strip() or '/integrations/pos-review/room-charge'
     receivable_payload = {
         'source_type': 'pos_room_charge_reversal' if (posting.get('charge_amount') or 0) < 0 else 'pos_room_charge',
         'source_id': posting.get('id'),
@@ -706,10 +722,41 @@ async def _push_room_charge_request(client: httpx.AsyncClient, base: str, config
     return await client.post(_join(base, path), json=receivable_payload)
 
 
+async def _push_manual_room_posting_assertion(db: Session, event: SyncOutboxEvent,
+                                              client: httpx.AsyncClient, base: str, config: dict, payload: dict):
+    manual_room_posting_assertion.verify_delivery(db, event, payload)
+    configured = str(config.get('current_erp_pos_room_charge_path') or '').strip()
+    if configured and configured != manual_room_posting_assertion.REVIEW_PATH:
+        raise ValueError('Manual posting assertion requires the known review-only Accounting route.')
+    try:
+        response = await client.post(_join(base, manual_room_posting_assertion.REVIEW_PATH), json=payload)
+    except httpx.RequestError:
+        raise RuntimeError('Manual posting assertion delivery unavailable.') from None
+    if not 200 <= response.status_code < 300:
+        if response.status_code in {400, 401, 403, 404, 409, 422}:
+            raise ValueError('Manual posting assertion held by Accounting review intake.')
+        raise RuntimeError('Manual posting assertion delivery unavailable.')
+    try:
+        receipt = response.json()
+        if (receipt['status'] != 'ready_for_review' or type(receipt['id']) is not int
+                or receipt['financial_effect'] != 'reference_only'
+                or receipt['source_event_id'] != 'pos:room_charge_manual_posting_assertion:' + payload['external_id']
+                or receipt['provider_posting_state'] != 'unverified'):
+            raise ValueError()
+    except (ValueError, KeyError, TypeError):
+        raise ValueError('Manual posting assertion did not receive a verified review-only receipt.') from None
+    return response
+
+
 async def _push_order(client: httpx.AsyncClient, base: str, config: dict, payload: dict):
-    path = '/integrations/pos-review/order' if payload.get('breakfast_reservation_id') else config.get('current_erp_pos_order_path') or '/integrations/pos/order'
+    review = '/integrations/pos-review/order'
+    path = config.get('current_erp_pos_order_path')
+    if payload.get('breakfast_reservation_id') or (not path and config.get('current_erp_sales_path') == review):
+        path = review
+    path = path or '/integrations/pos/order'
     lines = [
         {
+            **({'order_line_id': line.get('id'), 'line_total': line.get('line_total')} if path == review else {}),
             'catalog_item_id': line.get('catalog_item_id'),
             'inventory_menu_item_id': line.get('inventory_menu_item_id'),
             'inventory_variant_id': line.get('inventory_variant_id'),
@@ -827,7 +874,7 @@ async def run_outbox_sync(db: Session, limit: int = 25) -> dict:
         follow_redirects=True,
     ) as client:
         for row in rows:
-            if _accounting_void_waits_for_sale(db, row):
+            if _accounting_void_waits_for_sale(db, row) or manual_room_posting_assertion.wait_for_original(db, row):
                 skipped += 1
                 continue
             row.last_attempt_at = now_iso()
@@ -845,6 +892,8 @@ async def run_outbox_sync(db: Session, limit: int = 25) -> dict:
                     res = await _push_payment_refund(client, base, config, payload)
                 elif row.event_type == 'room_charge.request_created' and config.get('sync_room_charges', True):
                     res = await _push_room_charge_request(client, base, config, payload)
+                elif row.event_type == manual_room_posting_assertion.EVENT and config.get('sync_room_charges', True):
+                    res = await _push_manual_room_posting_assertion(db, row, client, base, config, payload)
                 elif row.event_type == 'order.finalized' and config.get('sync_orders', True):
                     res = await _push_order(client, base, config, payload)
                 elif row.event_type == 'order.voided' and config.get('sync_orders', True):
@@ -942,6 +991,8 @@ async def retry_outbox_event(db: Session, event_id: int) -> dict:
         return await run_operations_outbox_sync(db, limit=1, event_id=event_id)
     if _accounting_void_waits_for_sale(db, integration_row):
         return {'ok': False, 'skipped': True, 'error': 'The original POS sale is not yet synced to Accounting.'}
+    if manual_room_posting_assertion.wait_for_original(db, integration_row):
+        return {'ok': False, 'skipped': True, 'error': 'The original room charge is not yet synced to Accounting.'}
     config = get_sync_config(db)
     base = (config.get('api_base') or '').strip()
     if not base:
@@ -975,6 +1026,8 @@ async def retry_outbox_event(db: Session, event_id: int) -> dict:
                 res = await _push_payment_refund(client, base, config, payload)
             elif row.event_type == 'room_charge.request_created' and config.get('sync_room_charges', True):
                 res = await _push_room_charge_request(client, base, config, payload)
+            elif row.event_type == manual_room_posting_assertion.EVENT and config.get('sync_room_charges', True):
+                res = await _push_manual_room_posting_assertion(db, row, client, base, config, payload)
             elif row.event_type == 'order.finalized' and config.get('sync_orders', True):
                 res = await _push_order(client, base, config, payload)
             elif row.event_type == 'order.voided' and config.get('sync_orders', True):

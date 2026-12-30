@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.settings import settings
 from app.models.entities import SyncOutboxEvent
+from app.services.inventory_reversal_evidence import canonical_uuid, check_reversal, proved_return_lines, valid_ack
 from app.services.pos_service import create_outbox_event
 
 INVENTORY_EVENT_TYPES = {
@@ -103,6 +104,16 @@ def build_inventory_event(order: dict, event_type: str, *, return_lines: list[di
 
 
 def enqueue_inventory_event(db: Session, order: dict, event_type: str, *, return_lines: list[dict] | None = None, return_id: str | None = None, commit: bool = True) -> SyncOutboxEvent:
+    # When the actual consumed refund grant and original sale are available,
+    # capture the originally sold SKU rather than a changed live catalog SKU.
+    # A missing/ambiguous proof is held at delivery, not silently restored or
+    # allowed to roll back an otherwise valid financial refund.
+    if event_type == 'sale_returned' and canonical_uuid(order.get('order_uuid')):
+        try:
+            approved = proved_return_lines(db, int(order['id']), order['order_uuid'], return_id)
+            return_lines = approved
+        except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RecursionError):
+            pass
     payload = build_inventory_event(order, event_type, return_lines=return_lines, return_id=return_id)
     if event_type == 'sale_voided':
         # A catalog's SKU code can change after the sale. Reverse the immutable
@@ -263,6 +274,13 @@ async def run_inventory_outbox_sync(db: Session, limit: int = 25, *, event_id: i
             _mark_blocked(db, row, 'Inventory handoff blocked: sale contains no Inventory-mapped lines.')
             blocked += 1
             continue
+        if canonical_uuid(payload['external_sale_id']) and row.event_type != INVENTORY_EVENT_TYPES['sale_completed']:
+            try:
+                check_reversal(db, row, payload)
+            except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RecursionError):
+                _mark_blocked(db, row, 'Original POS Inventory lifecycle evidence requires review.')
+                blocked += 1
+                continue
         base = (settings.inventory_api_base or '').strip()
         token = (settings.inventory_integration_token or '').strip()
         if not base or not token:
@@ -290,6 +308,13 @@ async def run_inventory_outbox_sync(db: Session, limit: int = 25, *, event_id: i
             continue
 
         if 200 <= response.status_code < 300:
+            # A generic HTTP success is not a canonical Inventory event ack.
+            # New dedicated UUID identities retry the same immutable event,
+            # never create a second sale or accept a mismatched reversal.
+            if canonical_uuid(payload['external_sale_id']) and not valid_ack(response, payload):
+                _mark_retry(db, row, 'Inventory acknowledgement does not match the original event.')
+                retried += 1
+                continue
             row.status = 'synced'
             row.synced_at = _now_text()
             row.next_retry_at = None

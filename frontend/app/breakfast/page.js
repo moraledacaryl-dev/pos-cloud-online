@@ -35,9 +35,14 @@ export default function BreakfastPage(){
  const additionalPrice=Number(selected?.additional_price);
  const validPrice=selected?.additional_price!=null&&Number.isFinite(additionalPrice)&&additionalPrice>=0;
  const total=choices.reduce((s,c)=>s+(c.charge_kind==='included'?0:additionalPrice)+upgradeCost(menu.get(String(c.catalog_item_id)),c.modifiers),0)+extras.reduce((s,e)=>s+Number(e.quantity||0)*(Number(menu.get(String(e.catalog_item_id))?.price||0)+upgradeCost(menu.get(String(e.catalog_item_id)),e.modifiers)),0);
+ const [lookupError,setLookupError]=useState('');
+ const [checking,setChecking]=useState(true);
  async function load(){
+  setLookupError('');
+  setChecking(true);
   try{const data=await request('/breakfast/choices');setLoaded(data);const ss=await fetchRegisterSessions({status:'open'});setSessions((ss||[]).filter(x=>x.business_date===data.service_date));const aa=await fetchAccountingAccounts().catch(()=>[]);setAccounts(Array.isArray(aa)?aa:[]);const ff=await fetchInHouseBookings({stay_date:data.service_date}).catch(()=>[]);setFolios(Array.isArray(ff)?ff:[]);}
-  catch(e){setError(e.message||'Breakfast is unavailable. Ask Reception to confirm the booking.');}
+  catch(e){setLookupError(e.message||'Breakfast is unavailable. Ask Reception to confirm the booking.');}
+  finally{setChecking(false);}
  }
  useEffect(()=>{if(user?.id&&can('orders.manage')){load();try{let saved=JSON.parse(sessionStorage.getItem(storageKey)||'null');if(saved?.pending){setPending(saved.pending);setBookingId(String(saved.pending.booking_id));setSessionId(String(saved.pending.register_session_id));setChoices(saved.pending.choices||[]);setExtras(saved.pending.extras||[]);}if(saved?.order_id)fetchOrder(saved.order_id).then(setOrder).catch(()=>setError('Check Orders for the original breakfast ticket before starting again.'));}catch{setError('Check the original breakfast order before starting again.');}}},[user?.id]);
  function persist(value){if(storageKey)sessionStorage.setItem(storageKey,JSON.stringify(value));}
@@ -79,7 +84,8 @@ export default function BreakfastPage(){
  return <div className="stack">
  <section className="section"><div className="row wrap" style={{justifyContent:'space-between'}}><div><h1>Room Breakfast</h1><p className="muted">Pick a guest, choose their meal, send it to the kitchen.</p></div><Link href="/pos">Regular POS</Link></div>
  {error&&<div className="card warn" role="alert">{error}</div>}
- {!loaded&&!order&&!pending&&<p>Breakfast must be connected and Reception must confirm the service date. <button className="secondary" onClick={load}>Retry connection</button></p>}
+ {lookupError&&<div className="card warn" role="alert">{lookupError} {!loaded&&!order&&!pending&&<p>Breakfast must be connected and Reception must confirm the service date.</p>} {!order&&!pending&&<button type="button" className="secondary" disabled={checking||busy} onClick={load}>Retry connection</button>}</div>}
+ {checking&&!order&&!pending&&<p role="status">Checking breakfast and open registers…</p>}
  </section>
  {order?<section className="section"><h2>{order.order_no}</h2><p>Kitchen ticket saved. {settled?'No further payment is needed here.':'Review the confirmed amount due.'}</p><strong style={{fontSize:28}}>{peso(order.total_amount)}</strong>
  {settled?<div className="row wrap"><span className="badge">{order.status==='folio_pending'?'Room charge awaiting front desk':'Complete'}</span><button className="primary" onClick={reset}>Next breakfast order</button></div>:<div className="stack">
