@@ -6,8 +6,8 @@ from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.breakfast import router as breakfast_router
 from app.api.cash import router as cash_router
-from app.api.chiller_source import router as chiller_source_router
 from app.api.catalog import router as catalog_router
+from app.api.chiller_source import router as chiller_source_router
 from app.api.customer_display import router as customer_display_router
 from app.api.dashboard import router as dashboard_router
 from app.api.kitchen import router as kitchen_router
