@@ -221,3 +221,44 @@ def test_real_payment_cannot_override_canonical_snapshot_reference(db, monkeypat
     payload_before = event.payload_json
     synchronize(db, monkeypatch, [calendar_row()])
     assert db.get(SyncOutboxEvent, event.id).payload_json == payload_before
+
+
+
+def test_provenance_migration_preserves_populated_old_snapshot_and_holds_downgrade(tmp_path):
+    import os
+    import sqlite3
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    path = tmp_path / 'fictional-booking-migration.db'
+    env = {**os.environ, 'DATABASE_URL': 'sqlite:///' + str(path)}
+    cwd = Path(__file__).resolve().parents[1]
+
+    def migrate(action, rev):
+        return subprocess.run([sys.executable, '-m', 'alembic', action, rev], cwd=cwd, env=env,
+                              check=False, capture_output=True, text=True)
+
+    result = migrate('upgrade', '0017_breakfast_drink_task')
+    assert result.returncode == 0, result.stderr
+    with sqlite3.connect(path) as c:
+        # 0001 may have used current Base metadata. Model the actual populated
+        # pre-change schema by removing only the two newly proposed fields.
+        current = {row[1] for row in c.execute('PRAGMA table_info(in_house_booking_snapshots)')}
+        if 'provider_identity_json' in current:
+            c.execute('DROP INDEX IF EXISTS ix_in_house_booking_snapshots_provider_accounting_booking_id')
+            c.execute('ALTER TABLE in_house_booking_snapshots DROP COLUMN provider_identity_json')
+            c.execute('ALTER TABLE in_house_booking_snapshots DROP COLUMN provider_accounting_booking_id')
+        c.execute("INSERT INTO in_house_booking_snapshots(id,stay_date,room_number,booking_status,source,is_active,beds24_booking_id) "
+                  "VALUES(1,'2026-07-16','FICT-A','confirmed','accounting_booking_sync',1,'4242001')")
+    result = migrate('upgrade', 'head')
+    assert result.returncode == 0, result.stderr
+    with sqlite3.connect(path) as c:
+        assert c.execute('SELECT stay_date,room_number,beds24_booking_id,provider_identity_json,'
+                         'provider_accounting_booking_id FROM in_house_booking_snapshots').fetchone() == (
+                             ARRIVAL, 'FICT-A', BOOKING, None, None)
+        c.execute("UPDATE in_house_booking_snapshots SET provider_identity_json='{}', provider_accounting_booking_id=41")
+    result = migrate('downgrade', '0017_breakfast_drink_task')
+    assert result.returncode != 0 and 'Booking provenance exists' in result.stderr
+    with sqlite3.connect(path) as c:
+        assert c.execute('SELECT provider_accounting_booking_id FROM in_house_booking_snapshots').fetchone() == (41,)

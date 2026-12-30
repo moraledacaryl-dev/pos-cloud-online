@@ -1884,6 +1884,7 @@ def update_in_house_booking_snapshot(db: Session, snapshot_id: int, payload: InH
         raise ValueError('In-house booking snapshot not found.')
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(row, key, value)
+    booking_provider_identity.invalidate(row, 'manually_edited')
     db.add(row)
     db.commit()
     db.refresh(row)

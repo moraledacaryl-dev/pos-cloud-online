@@ -7,12 +7,25 @@ down_revision = '0017_breakfast_drink_task'
 branch_labels = None
 depends_on = None
 
+TABLE = 'in_house_booking_snapshots'
+INDEX = 'ix_in_house_booking_snapshots_provider_accounting_booking_id'
+
 
 def upgrade():
-    op.add_column('in_house_booking_snapshots', sa.Column('provider_identity_json', sa.Text(), nullable=True))
-    op.add_column('in_house_booking_snapshots', sa.Column('provider_accounting_booking_id', sa.Integer(), nullable=True))
-    op.create_index('ix_in_house_booking_snapshots_provider_accounting_booking_id',
-                    'in_house_booking_snapshots', ['provider_accounting_booking_id'])
+    # Historical 0001 creates tables from current metadata. Fresh test or
+    # install schemas may therefore already contain the nullable additions.
+    # Never silently accept a conflicting type, nullability or index shape.
+    columns = {c['name']: c for c in sa.inspect(op.get_bind()).get_columns(TABLE)}
+    for name, kind in (('provider_identity_json', sa.Text), ('provider_accounting_booking_id', sa.Integer)):
+        if name not in columns:
+            op.add_column(TABLE, sa.Column(name, kind(), nullable=True))
+        elif not isinstance(columns[name]['type'], kind) or not columns[name]['nullable']:
+            raise RuntimeError('Existing booking provenance column has an incompatible shape.')
+    indexes = {i['name']: i for i in sa.inspect(op.get_bind()).get_indexes(TABLE)}
+    if INDEX not in indexes:
+        op.create_index(INDEX, TABLE, ['provider_accounting_booking_id'])
+    elif indexes[INDEX]['column_names'] != ['provider_accounting_booking_id'] or indexes[INDEX]['unique']:
+        raise RuntimeError('Existing booking provenance index has an incompatible shape.')
 
 
 def downgrade():
@@ -21,6 +34,6 @@ def downgrade():
         'OR provider_accounting_booking_id IS NOT NULL'
     )).scalar_one():
         raise RuntimeError('Booking provenance exists; use a corrective forward migration.')
-    op.drop_index('ix_in_house_booking_snapshots_provider_accounting_booking_id', table_name='in_house_booking_snapshots')
-    op.drop_column('in_house_booking_snapshots', 'provider_accounting_booking_id')
-    op.drop_column('in_house_booking_snapshots', 'provider_identity_json')
+    op.drop_index(INDEX, table_name=TABLE)
+    op.drop_column(TABLE, 'provider_accounting_booking_id')
+    op.drop_column(TABLE, 'provider_identity_json')
