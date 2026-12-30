@@ -125,6 +125,7 @@ lesson(
     "Start with the items, then attach the order for {guest} to {table}. Use {qty} {item}, {pax} guests and note {note}. Save the draft.",
     [
         "Choose Start Order First.",
+        "Search for {item}. If the category has no matches, tap Search all categories. Clear search removes the search text and keeps your order.",
         "Add {qty} {item}.",
         "Choose Assign Table and select {table}.",
         "Enter {guest} and {pax} guests; enter {note} in the item’s Special Request.",
@@ -132,9 +133,9 @@ lesson(
     ],
     "Assign the table before holding or leaving a dine-in order unpaid.",
     "If the table is occupied, open its existing order before creating another.",
-    "There is already an unpaid order for this table. What should you check first?",
-    "Open that order and confirm whether these items belong to it.",
-    ["Create another order immediately.", "Move the existing order to a different table without asking."],
+    "You confirmed the table’s unpaid order. The next dish has no matches in Mains. What should you do?",
+    "Keep the same order and tap Search all categories to look for the dish.",
+    ["Start a second order for the dish.", "Assume the dish is sold out and pick a substitute."],
 )
 lesson(
     "edit-order",
