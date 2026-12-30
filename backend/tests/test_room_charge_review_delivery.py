@@ -11,7 +11,6 @@ from app.services.sync_service import (
     _push_room_charge_request,
 )
 
-
 BASE = 'https://accounting.example/api'
 REVIEW = '/integrations/pos-review/room-charge'
 
