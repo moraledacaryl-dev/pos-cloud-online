@@ -386,7 +386,9 @@ lesson(
     "/kitchen",
     "Find {guest}’s ticket at {table}. Read the quantity and special instruction before preparation.",
     [
-        "Open Tickets. Choose your assigned station (Kitchen, Bar or Expo at the pass). Station buttons filter tickets, not permissions.",
+        "Open Tickets. Choose your assigned station (Kitchen, Cafe, Bar or Expo at the pass). Buttons filter tickets without changing access.",
+        "Wait while you see “Loading tickets…”. If you see “Tickets unavailable”, tap Refresh. Never enter the order again.",
+        "“No tickets in this view.” means only this view is empty. Check the station and view. “No new” can still mean older tickets are waiting.",
         "Find {table} and the assigned item.",
         "Read its quantity and special instruction.",
         "Tap Recipe to check the ingredients for one order and the service steps.",
@@ -395,9 +397,9 @@ lesson(
     ],
     "Read the ticket before starting. Start records that preparation is in progress.",
     "If the station, item or recipe link is wrong, missing or on hold, ask the lead. Work only on your assigned station.",
-    "When should you choose Start?",
-    "When you have read the ticket and preparation is beginning.",
-    ["On every new ticket immediately, whether work has begun or not.", "After service just to clear the ticket."],
+    "Cafe shows “Tickets unavailable” while you expect a drink order. What should you do?",
+    "Tap Refresh, check the station and view, then read the ticket. Tap Start when you begin making the drink.",
+    ["Enter the order again and tap Start.", "Assume the queue is empty and move on."],
 )
 
 lesson(
