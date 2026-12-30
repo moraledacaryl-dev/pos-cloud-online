@@ -29,6 +29,7 @@ from app.services.auth_service import (
     verify_password,
 )
 from app.services.browser_auth import browser_refresh_token, clear_browser_auth_cookies, set_browser_auth_cookies
+from app.services.kds_station_scope import station_scope
 from app.services.permission_service import (
     assign_user_roles,
     ensure_permissions_seed,
@@ -223,6 +224,13 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
             if user.is_active and 'kitchen.view' in payload['permissions']
             and operational_role_access(db, role)['tickets']
         ]
+    scope = station_scope(db, user)
+    if scope is not None:
+        if not ({'kitchen.view', '*'} & set(payload['permissions'])):
+            scope = ()
+        payload['kds_station_scope'] = list(scope)
+        if 'ticket_stations' in payload:
+            payload['ticket_stations'] = [station for station in payload['ticket_stations'] if station in scope]
     return payload
 
 

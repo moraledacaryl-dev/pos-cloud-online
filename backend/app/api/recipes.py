@@ -2,8 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_permissions
+from app.api.deps import require_permissions, require_scoped_kds_operator
 from app.db.database import get_db
+from app.services.kds_station_scope import restricted_scope
 from app.services.recipe_service import (
     MAX_RECIPE_PDF_BYTES,
     delete_recipe_document,
@@ -17,11 +18,12 @@ from app.services.ticket_recipe_service import get_ticket_recipe
 router = APIRouter()
 
 
-@router.get('/ticket/{line_id}')
+@router.get('/ticket/{line_id}', dependencies=[Depends(require_scoped_kds_operator)])
 async def ticket_recipe(line_id: int, response: Response, db: Session = Depends(get_db),
                         user=Depends(require_permissions('kitchen.view', 'recipes.view'))):
     response.headers['Cache-Control'] = 'no-store'
-    card = await get_ticket_recipe(db, line_id)
+    scope = restricted_scope(db, user)
+    card = await get_ticket_recipe(db, line_id) if scope is None else await get_ticket_recipe(db, line_id, allowed_stations=scope)
     if card is None:
         raise HTTPException(status_code=404, detail='This ticket item is no longer available.')
     return card

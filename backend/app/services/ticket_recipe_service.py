@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.settings import settings
 from app.models.entities import PosOrderLine
+from app.services.pos_service import normalize_kds_station
 
 
 class InventoryTicketRecipe(BaseModel):
@@ -17,10 +18,12 @@ class InventoryTicketRecipe(BaseModel):
     prep_yield: str | None = None
 
 
-async def get_ticket_recipe(db: Session, line_id: int):
+async def get_ticket_recipe(db: Session, line_id: int, *, allowed_stations: frozenset[str] | None = None):
     line = db.query(PosOrderLine).options(
         joinedload(PosOrderLine.catalog_item), joinedload(PosOrderLine.order),
     ).filter(PosOrderLine.id == line_id).first()
+    if allowed_stations is not None and (not line or normalize_kds_station(line.prep_station) not in allowed_stations):
+        return None
     if (not line or not line.catalog_item or not line.order
             or line.order.status in {'voided', 'cancelled'} or line.kitchen_status in {'voided', 'cancelled'} or line.order.kitchen_status in {'voided', 'cancelled'}):
         return None

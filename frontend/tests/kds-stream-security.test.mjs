@@ -14,7 +14,8 @@ test('KDS EventSource no longer embeds access JWTs in the URL', () => {
 });
 
 test('KDS reconnect obtains a fresh one-time ticket', () => {
-  assert.match(page, /createKitchenStreamTicket\(station\)/);
+  assert.match(page, /createKitchenStreamTicket\(station,scopedOperator\)/);
+  assert.match(streamClient,/scopedKdsRequest\('\/kitchen\/stream-ticket'/);
   assert.match(page, /stream_expiring/);
   assert.match(page, /new EventSource\(kitchenStreamUrl\(station, grant\.ticket\)\)/);
 });
