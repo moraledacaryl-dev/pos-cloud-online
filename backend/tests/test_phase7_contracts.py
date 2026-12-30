@@ -136,7 +136,7 @@ def test_room_charge_uses_dedicated_accounting_review_intake_with_reversal_linea
     res = asyncio.run(__import__('app.services.sync_service', fromlist=['_push_room_charge_request'])._push_room_charge_request(client, 'https://acct.test', {}, payload))
     assert res.status_code == 200
     url, body = client.posts[0]
-    assert url == 'https://acct.test/integrations/pos/room-charge'
+    assert url == 'https://acct.test/integrations/pos-review/room-charge'
     assert body['source_type'] == 'pos_room_charge_reversal'
     assert body['gross_amount'] == -450
     assert body['posting_uuid'] == 'room-posting-88'
