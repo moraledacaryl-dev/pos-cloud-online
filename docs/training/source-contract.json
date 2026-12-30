@@ -63,7 +63,7 @@
     "backend/app/services/order_state_policy.py": "3f192de782e1280ded9698553396291680d453c30182e4821b07a8559ccc9303",
     "backend/app/services/payment_control_policy.py": "9b0ba64f5318f17c9f79220b95fe852b08b9e6aa15aa4823321f097ffdc6f5be",
     "backend/app/services/permission_service.py": "8cb8293c020b08f6fb91f084a57bce5f9c33935fe3d36f08bdfbedc5295f8f00",
-    "backend/app/services/pos_service.py": "0ea7bb3071949577254e9eb6c37551838acfc67f9f26bc59e486a8716f4ec1f0",
+    "backend/app/services/pos_service.py": "989651f14bd8f08ac04843d21a9eebd8c846903916f611b42355f240f3b2b3bf",
     "backend/app/services/recipe_service.py": "7cc4bedb01d0b0fc0d7d5b50639b388be490a5083d9c54170fc43fa3679937db",
     "backend/app/services/refund_domain.py": "8a337e4f5f62c179c4e9577c581846242754d8b4f6222cdad894304c75341cdb",
     "backend/app/services/reliability_policy.py": "8ff9be6dbd3f85c0d7501df08bbba95aa113a40c54e6e568096be6b9dab81353",
@@ -72,7 +72,8 @@
     "backend/app/services/security_admin_policy.py": "c55bcf086413888f26a83b8d6c08793ea93110ddf9f17acdf62f3e2c64c08f19",
     "backend/app/services/selling_rules.py": "4d7449e7baa48dda27cf4604045773eeb2f4fecf29212be8c05579f627b0f2da",
     "backend/app/services/staff_identity_service.py": "7a48946ccda7b3ac1f8777750c2a18a789f7e3bbf62297402e581df4e20b5ebd",
-    "backend/app/services/sync_service.py": "c0355c362b372e9bc5c7f479eb4fa7f1a1a8aac10bcc58fa436db523fbd5ad21",
+    "backend/app/services/register_close_evidence.py": "c93fb90fff07baf8980d65d3ac3ac4ed0c8671b4c9aaa4e5f42da3c04c1be069",
+    "backend/app/services/sync_service.py": "5f3c8921e85a0090680f69cebfa621b176d470c0b0a3b825a09493915f6e25ef",
     "backend/app/services/ticket_recipe_service.py": "112811089a430c9421b9b863c498659297cce01910ed55cb08efd7fdb37b5618",
     "backend/app/workers/sync_worker.py": "43fca12ae0bd4909639b1144e35b73b2fe8981fb980af8d843edc62f63c40810",
     "backend/scripts/pass16_migration_cycle.py": "1a1eac5735d86a8f226d157c97d1860ff8c8c98c91e164b2eb2a2382ef3cefe6",
@@ -114,6 +115,14 @@
     "backend/app/services/manual_room_posting_assertion.py": "359a703ed86dbc927a461042ff6e75e7f4f0bc5b14d994c6f4c8b60a8be00ca2"
   },
   "reviewed_candidate_scope": "Owner-review-only breakfast night-before plans, verified guest-slot pickup, separate included drink preparation. Existing employee course and history unchanged; new media/activation pending.",
+  "register_close_review": {
+    "source_commit": "0127769f8280a72e25cbf99718db837efa62078d",
+    "accounting_source_commit": "3b0581a3f4189b33d10d9014c4e5cd672d8d8f2f",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "course_impact": "Count, close, reopen and sync review lessons still apply. Preserve the original close packet and refer differences for review. Delivery alone does not approve a count or post cash."
+  },
   "candidate_review": {
     "source_commit": "932a2936168bdb29e246db8ff4b2e2c3b41209ec",
     "accounting_source_commit": "b389fa1e26d284eacbffc00a7ae58ecc341fec4a",
