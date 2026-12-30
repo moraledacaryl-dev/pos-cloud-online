@@ -1160,6 +1160,17 @@ def create_outbox_event(db: Session, *, aggregate_type: str, aggregate_id: int, 
     suppression_reason = outbox_suppression_reason(event_type, payload)
     existing = db.query(SyncOutboxEvent).filter(SyncOutboxEvent.idempotency_key == key).first()
     if existing:
+        if 'session.closed' in (existing.event_type, event_type):
+            # A reopened session reuses its Accounting identity. Preserve the first
+            # submission even when its acknowledgement was lost during transport.
+            if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
+                    or existing.aggregate_id != int(aggregate_id)):
+                raise ValueError('Register close identity conflicts with another event.')
+            if json.loads(existing.payload_json) != json.loads(json_dumps(payload)):
+                existing.status = 'blocked'
+                existing.last_error = 'Reclosed shift differs from the original count. Review both records with Accounting.'
+                db.flush()
+            return existing
         if manual_room_posting_assertion.EVENT in (existing.event_type, event_type):
             if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
                     or existing.aggregate_id != int(aggregate_id)
@@ -1337,6 +1348,8 @@ def close_register_session(db: Session, session_id: int, payload: RegisterSessio
             'session_code': row.session_code,
             'register_id': row.register_id,
             'business_date': row.business_date,
+            'closed_by_user_id': row.closed_by_user_id,
+            'closed_at': row.closed_at_text,
             'closing_actual_cash': row.closing_actual_cash,
             'closing_expected_cash': row.closing_expected_cash,
             'variance_amount': row.variance_amount,
