@@ -14,16 +14,28 @@ DRINKS={'brewed_coffee':'Brewed coffee','sikwate':'Sikwate'}
 def enabled():
     return os.getenv('POS_BREAKFAST_PRESELECTION_ENABLED','').lower()=='true'
 
-def station():
+def configured_station():
     value=os.getenv('POS_BREAKFAST_DRINK_STATION','').strip().lower()
-    if not enabled() or value not in {'cafe','bar'}:
+    if value not in {'cafe','bar'}:
         raise ValueError('Breakfast drink station is not configured.')
     return value
 
+def station():
+    if not enabled():
+        raise ValueError('Breakfast drink station is not configured.')
+    return configured_station()
+
+
+def eligible_meals(db):
+    rows = db.query(CatalogItem).filter(CatalogItem.is_active == True, CatalogItem.is_available == True).order_by(CatalogItem.display_name)
+    return [r for r in rows if r.availability_override is not False and is_breakfast_catalog_item(r)
+            and not Decimal(str(r.tax_rate or 0)) and not Decimal(str(r.service_charge_rate or 0))]
+
+
 def catalog(db):
     station()
-    rows=db.query(CatalogItem).filter(CatalogItem.is_active==True,CatalogItem.is_available==True).order_by(CatalogItem.display_name).all()
-    return {'meals':[{'catalog_item_id':r.id,'name':r.display_name} for r in rows if r.availability_override is not False and is_breakfast_catalog_item(r) and not Decimal(str(r.tax_rate or 0)) and not Decimal(str(r.service_charge_rate or 0))], 'drinks':DRINKS}
+    return {'meals': [{'catalog_item_id': r.id, 'name': r.display_name} for r in eligible_meals(db)], 'drinks': DRINKS}
+
 
 def roles(db, user):
     # Primary operational roles have owner-controlled workspace permissions.

@@ -1,11 +1,11 @@
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_any_permissions, require_permissions
+from app.api.deps import get_current_user, require_any_permissions, require_permissions
 from app.db.database import get_db
 from app.models.entities import SystemSetting
 from app.schemas.common import SystemSettingsUpdate
@@ -128,7 +128,15 @@ def update_role_access(code: str, payload: WorkspaceAccessInput, db: Session = D
 
 
 @router.get('')
-def get_settings(db: Session = Depends(get_db), user=Depends(require_permissions('settings.manage'))):
+def get_settings(request: Request, response: Response, db: Session = Depends(get_db),
+                 user=Depends(get_current_user), breakfast_check: bool = False):
+    if breakfast_check:
+        from app.api.breakfast_readiness import check_setup
+        from app.api.my_work import same_operator
+
+        # Exact owner check only. Generic permission discovery can seed role records.
+        return check_setup(db, same_operator(request, response, user))
+    require_permissions('settings.manage')(db, user)
     return {
         'accounting_sync': public_accounting_sync(setting_json(db, 'accounting_sync', default={})),
         'ui_preferences': setting_json(db, 'ui_preferences', default={}),

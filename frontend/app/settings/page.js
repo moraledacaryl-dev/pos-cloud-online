@@ -6,6 +6,7 @@ import ActionModal from '../../components/ActionModal';
 import OperationalRoleAccess from '../../components/OperationalRoleAccess';
 import StaffWorkRoles from '../../components/StaffWorkRoles';
 import AfterHoursSettings from '../../components/AfterHoursSettings';
+import BreakfastReadiness from '../../components/BreakfastReadiness';
 
 const PATH_FIELDS = [
   ['integration_token_path', 'Integration Token Path', '/auth/integration/token'],
@@ -143,6 +144,7 @@ export default function SettingsPage() {
         {!!error && <p className="error-text" style={{ marginTop: 8 }}>{error}</p>}
       </section>
 
+      <BreakfastReadiness />
       <OperationalRoleAccess />
       <StaffWorkRoles />
       <AfterHoursSettings />
