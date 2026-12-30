@@ -54,7 +54,7 @@ from app.schemas.common import (
     RegisterUpdate,
     RoomChargePostingStatusUpdate,
 )
-from app.services import booking_provider_identity
+from app.services import booking_provider_identity, manual_room_posting_assertion
 from app.services.approval_service import create_manager_approval
 from app.services.audit_service import write_audit_log
 from app.services.financial_precision import (
@@ -991,14 +991,15 @@ def _serialize_outbox(row: SyncOutboxEvent) -> dict:
         'aggregate_id': row.aggregate_id,
         'event_type': row.event_type,
         'idempotency_key': row.idempotency_key,
-        'payload_json': row.payload_json,
+        'payload_json': manual_room_posting_assertion.public_payload(row),
         'status': 'suppressed' if is_suppressed else row.status,
         'stored_status': row.status,
         'suppressed_reason': suppressed_reason if is_suppressed else None,
         'retry_count': row.retry_count,
         'next_retry_at': row.next_retry_at,
         'last_attempt_at': row.last_attempt_at,
-        'last_error': row.last_error,
+        'last_error': ('Manual posting assertion held; review its source.' if row.last_error else None)
+        if row.event_type == manual_room_posting_assertion.EVENT else row.last_error,
         'synced_at': row.synced_at,
         'created_at': utc_iso(row.created_at),
     }
@@ -1159,6 +1160,12 @@ def create_outbox_event(db: Session, *, aggregate_type: str, aggregate_id: int, 
     suppression_reason = outbox_suppression_reason(event_type, payload)
     existing = db.query(SyncOutboxEvent).filter(SyncOutboxEvent.idempotency_key == key).first()
     if existing:
+        if manual_room_posting_assertion.EVENT in (existing.event_type, event_type):
+            if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
+                    or existing.aggregate_id != int(aggregate_id)
+                    or json.loads(existing.payload_json) != json.loads(json_dumps(payload))):
+                raise ValueError('Manual posting assertion evidence changed. Review the original event.')
+            return existing
         if 'order.finalized' in (existing.event_type, event_type):
             if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
                     or existing.aggregate_id != int(aggregate_id)
@@ -1950,6 +1957,11 @@ def update_room_charge_posting_status(db: Session, posting_id: int, payload: Roo
         allowed_next = ALLOWED_ROOM_CHARGE_TRANSITIONS.get(previous_status, set())
         if status not in allowed_next:
             raise ValueError(f'Cannot change room charge from {_room_charge_status_label(previous_status)} to {_room_charge_status_label(status)}.')
+    if manual_room_posting_assertion.preserve_existing(db, row, payload, status, user_id):
+        return {**_serialize_room_charge_posting(row), 'manual_assertion_state': 'unverified_queued'}
+    assertion, hold_reason = (None, None)
+    if status == 'posted_to_beds24' and previous_status != status:
+        assertion, hold_reason = manual_room_posting_assertion.prepare(db, row, payload, user_id)
     row.posting_status = status
     if payload.beds24_posting_reference is not None:
         row.beds24_posting_reference = _clean_text(payload.beds24_posting_reference)
@@ -1991,6 +2003,22 @@ def update_room_charge_posting_status(db: Session, posting_id: int, payload: Roo
         _audit_event(db, action='room_charge.settlement_updated', entity_type='room_charge_posting', entity_id=row.id, user_id=user_id, details={'room_charge_posting_id': row.id, 'order_id': row.order_id, 'posting_status': status, 'later_payment_status': row.later_payment_status, 'payment_date': row.payment_date}, commit=False)
     if previous_status == 'disputed' and status != 'disputed':
         _audit_event(db, action='room_charge.dispute_resolved', entity_type='room_charge_posting', entity_id=row.id, user_id=user_id, details={'room_charge_posting_id': row.id, 'order_id': row.order_id, 'from_status': previous_status, 'to_status': status}, commit=False)
+    if assertion:
+        try:
+            # Unique reference/event collision must not rewrite the immutable
+            # assertion or roll back the legacy manual status itself.
+            with db.begin_nested():
+                create_outbox_event(
+                    db, aggregate_type='room_charge_posting', aggregate_id=row.id,
+                    event_type=manual_room_posting_assertion.EVENT, payload=assertion,
+                    idempotency_key=manual_room_posting_assertion.key_for(assertion),
+                )
+        except (IntegrityError, ValueError):
+            assertion, hold_reason = None, 'assertion_reference_already_used'
+    if assertion or hold_reason:
+        _audit_event(db, action='room_charge.manual_assertion_queued' if assertion else 'room_charge.manual_assertion_held',
+                     entity_type='room_charge_posting', entity_id=row.id, user_id=user_id,
+                     details={'state': 'unverified' if assertion else 'held', 'reason': hold_reason}, commit=False)
     db.commit()
     row = db.query(RoomChargePosting).options(
         selectinload(RoomChargePosting.order),
@@ -1999,7 +2027,12 @@ def update_room_charge_posting_status(db: Session, posting_id: int, payload: Roo
         selectinload(RoomChargePosting.created_by),
         selectinload(RoomChargePosting.selected_by),
     ).filter(RoomChargePosting.id == row.id).first()
-    return _serialize_room_charge_posting(row)
+    result = _serialize_room_charge_posting(row)
+    if assertion or hold_reason:
+        result['manual_assertion_state'] = 'unverified_queued' if assertion else 'held'
+        if hold_reason:
+            result['manual_assertion_reason'] = hold_reason
+    return result
 
 
 def set_order_status(db: Session, order_id: int, status: str, user_id: int | None = None):

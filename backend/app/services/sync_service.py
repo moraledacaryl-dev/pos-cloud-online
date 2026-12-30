@@ -19,7 +19,7 @@ from app.models.entities import (
     RoomChargePosting,
     SyncOutboxEvent,
 )
-from app.services import booking_provider_identity
+from app.services import booking_provider_identity, manual_room_posting_assertion
 from app.services.inventory_integration import INVENTORY_EVENT_TYPES, run_inventory_outbox_sync
 from app.services.operations_integration import OPERATIONS_EVENT_PREFIX, run_operations_outbox_sync
 from app.services.pos_service import normalize_kds_station, now_iso, save_setting_json, setting_json
@@ -58,12 +58,13 @@ def _serialize_outbox_event(row: SyncOutboxEvent) -> dict:
         'aggregate_id': row.aggregate_id,
         'event_type': row.event_type,
         'idempotency_key': row.idempotency_key,
-        'payload_json': row.payload_json,
+        'payload_json': manual_room_posting_assertion.public_payload(row),
         'status': row.status,
         'retry_count': row.retry_count,
         'next_retry_at': row.next_retry_at,
         'last_attempt_at': row.last_attempt_at,
-        'last_error': row.last_error,
+        'last_error': ('Manual posting assertion held; review its source.' if row.last_error else None)
+        if row.event_type == manual_room_posting_assertion.EVENT else row.last_error,
         'synced_at': row.synced_at,
         'created_at': row.created_at.isoformat() if row.created_at else None,
     }
@@ -721,6 +722,32 @@ async def _push_room_charge_request(client: httpx.AsyncClient, base: str, config
     return await client.post(_join(base, path), json=receivable_payload)
 
 
+async def _push_manual_room_posting_assertion(db: Session, event: SyncOutboxEvent,
+                                              client: httpx.AsyncClient, base: str, config: dict, payload: dict):
+    manual_room_posting_assertion.verify_delivery(db, event, payload)
+    configured = str(config.get('current_erp_pos_room_charge_path') or '').strip()
+    if configured and configured != manual_room_posting_assertion.REVIEW_PATH:
+        raise ValueError('Manual posting assertion requires the known review-only Accounting route.')
+    try:
+        response = await client.post(_join(base, manual_room_posting_assertion.REVIEW_PATH), json=payload)
+    except httpx.RequestError:
+        raise RuntimeError('Manual posting assertion delivery unavailable.') from None
+    if not 200 <= response.status_code < 300:
+        if response.status_code in {400, 401, 403, 404, 409, 422}:
+            raise ValueError('Manual posting assertion held by Accounting review intake.')
+        raise RuntimeError('Manual posting assertion delivery unavailable.')
+    try:
+        receipt = response.json()
+        if (receipt['status'] != 'ready_for_review' or type(receipt['id']) is not int
+                or receipt['financial_effect'] != 'reference_only'
+                or receipt['source_event_id'] != 'pos:room_charge_manual_posting_assertion:' + payload['external_id']
+                or receipt['provider_posting_state'] != 'unverified'):
+            raise ValueError()
+    except (ValueError, KeyError, TypeError):
+        raise ValueError('Manual posting assertion did not receive a verified review-only receipt.') from None
+    return response
+
+
 async def _push_order(client: httpx.AsyncClient, base: str, config: dict, payload: dict):
     review = '/integrations/pos-review/order'
     path = config.get('current_erp_pos_order_path')
@@ -847,7 +874,7 @@ async def run_outbox_sync(db: Session, limit: int = 25) -> dict:
         follow_redirects=True,
     ) as client:
         for row in rows:
-            if _accounting_void_waits_for_sale(db, row):
+            if _accounting_void_waits_for_sale(db, row) or manual_room_posting_assertion.wait_for_original(db, row):
                 skipped += 1
                 continue
             row.last_attempt_at = now_iso()
@@ -865,6 +892,8 @@ async def run_outbox_sync(db: Session, limit: int = 25) -> dict:
                     res = await _push_payment_refund(client, base, config, payload)
                 elif row.event_type == 'room_charge.request_created' and config.get('sync_room_charges', True):
                     res = await _push_room_charge_request(client, base, config, payload)
+                elif row.event_type == manual_room_posting_assertion.EVENT and config.get('sync_room_charges', True):
+                    res = await _push_manual_room_posting_assertion(db, row, client, base, config, payload)
                 elif row.event_type == 'order.finalized' and config.get('sync_orders', True):
                     res = await _push_order(client, base, config, payload)
                 elif row.event_type == 'order.voided' and config.get('sync_orders', True):
@@ -962,6 +991,8 @@ async def retry_outbox_event(db: Session, event_id: int) -> dict:
         return await run_operations_outbox_sync(db, limit=1, event_id=event_id)
     if _accounting_void_waits_for_sale(db, integration_row):
         return {'ok': False, 'skipped': True, 'error': 'The original POS sale is not yet synced to Accounting.'}
+    if manual_room_posting_assertion.wait_for_original(db, integration_row):
+        return {'ok': False, 'skipped': True, 'error': 'The original room charge is not yet synced to Accounting.'}
     config = get_sync_config(db)
     base = (config.get('api_base') or '').strip()
     if not base:
@@ -995,6 +1026,8 @@ async def retry_outbox_event(db: Session, event_id: int) -> dict:
                 res = await _push_payment_refund(client, base, config, payload)
             elif row.event_type == 'room_charge.request_created' and config.get('sync_room_charges', True):
                 res = await _push_room_charge_request(client, base, config, payload)
+            elif row.event_type == manual_room_posting_assertion.EVENT and config.get('sync_room_charges', True):
+                res = await _push_manual_room_posting_assertion(db, row, client, base, config, payload)
             elif row.event_type == 'order.finalized' and config.get('sync_orders', True):
                 res = await _push_order(client, base, config, payload)
             elif row.event_type == 'order.voided' and config.get('sync_orders', True):
