@@ -686,7 +686,10 @@ async def _push_room_charge_request(client: httpx.AsyncClient, base: str, config
     posting = (payload or {}).get('room_charge_posting') or {}
     if not posting:
         return None
-    path = config.get('current_erp_pos_room_charge_path') or '/integrations/pos/room-charge'
+    # Room charges use the same review-first intake as other POS financial
+    # evidence. The old implicit /integrations/pos/room-charge route is not
+    # present in current Accounting. Preserve an explicitly configured route.
+    path = str(config.get('current_erp_pos_room_charge_path') or '').strip() or '/integrations/pos-review/room-charge'
     receivable_payload = {
         'source_type': 'pos_room_charge_reversal' if (posting.get('charge_amount') or 0) < 0 else 'pos_room_charge',
         'source_id': posting.get('id'),
