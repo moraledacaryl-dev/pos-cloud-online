@@ -83,7 +83,7 @@
     "frontend/app/login/page.js": "589195aba0d9b859aa9db7a16c2097f76465aaf93ae35b6ad5927b9fa329d53a",
     "frontend/app/orders/page.js": "b3406153387fba2d9277614db10f7c59e5c755f4d292afb2ac96c2e2c3ad472b",
     "frontend/app/pos-identity.css": "91e355cc29d9edce8f2a4e88e5efaa974de70b6373f8e0cede45d320d6ba564f",
-    "frontend/app/pos/page.js": "71c9647479d5b5dcb77fcd9c152951fa2eb200150005d2d237e917c4c2d37164",
+    "frontend/app/pos/page.js": "d7abdd53b9dd99ca62cdb0e4d6a9724a313f4826d6c2968c9d379d07e8b8605f",
     "frontend/app/room-charges/page.js": "9e5e8fe98384a316279691ae8002d0a5ae86d29d411fd7bb1a94bec1bdeb0c0f",
     "frontend/app/settings/page.js": "37e0ce3986c2dea4d365fa6c2b0a02d141303e1bdb136f7e112fe90c6d09204b",
     "frontend/app/users/page.js": "02a46ce1a55179814bf7b4d8e073c182290e642cd98c39de671cb693cbf1b233",
