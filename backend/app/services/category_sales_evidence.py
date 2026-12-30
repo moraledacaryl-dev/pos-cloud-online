@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -182,12 +183,12 @@ def _project(orders, day, revision, bindings, events=None):
             } for key in ('chiller', 'ice_cream')}}
 
 
-def _receipt_check(orders, day, bindings, movements, events=None):
+def _receipt_check(orders, day, bindings, movements, events=None, *, allow_original_online_refund_ref=False):
     """Owner triage only. POS tender rows cannot certify an Accounting settlement."""
     by_order = defaultdict(list)
     for movement in movements:
         by_order[movement.source_order_id].append(movement)
-    seen = set()
+    seen = {}
     holds = defaultdict(int)
     counts = {key: defaultdict(int) for key in ('chiller', 'ice_cream')}
     for order in orders:
@@ -224,8 +225,15 @@ def _receipt_check(orders, day, bindings, movements, events=None):
                 ref = row.reference_no or (fallback if payment.is_cash else None)
                 key = ''.join(c for c in (ref or '').upper() if c.isalnum())
                 _require(key, 'missing_reference')
-                _require(key not in seen, 'duplicate_reference')
-                seen.add(key)
+                # Only the private settlement proof may consider an online
+                # refund that deliberately retains the *exact* original provider
+                # reference. Its separate refund-payment event must still be
+                # proven below that reader. Owner triage keeps its existing rule.
+                original_refund = (allow_original_online_refund_ref and method == 'gcash'
+                                   and direction == 'out' and seen.get(key) == order.id
+                                   and ref == payment.reference_no)
+                _require(key not in seen or original_refund, 'duplicate_reference')
+                seen[key] = order.id
                 if payment.is_cash:
                     matches = [m for m in cash if m.register_session_id == source.register_session_id
                                and m.register_id == source.register_id and (m.movement_type, m.direction, m.amount, m.reference_no,
@@ -244,13 +252,23 @@ def _receipt_check(orders, day, bindings, movements, events=None):
             'holds': dict(holds), 'receipts': {k: dict(v) if v and not holds else None for k, v in counts.items()}}
 
 
-def read_pos_day(db, day: date, *, receipt_check=False):
-    """Internal review only. Caller supplies a fresh isolated read session."""
+def read_pos_day(db, day: date, *, receipt_check=False, settlement_candidates=False):
+    """Internal review only. Caller supplies a fresh isolated read session.
+
+    The settlement candidate mode is server-internal: no browser/API returns
+    these receipt identities and they are never verified Accounting totals.
+    """
     if os.getenv('POS_CATEGORY_EVIDENCE_ENABLED') != 'true':
         return None
+    started = datetime.now(timezone.utc)
+    if settlement_candidates:
+        from app.core.settings import settings
+        if (receipt_check or settings.business_timezone != 'Asia/Manila'
+                or day != started.astimezone(ZoneInfo('Asia/Manila')).date()):
+            return None
+    pin = os.getenv('POS_CATEGORY_MAP_SHA256', '')
     try:
-        revision, bindings = _bindings(os.getenv('POS_CATEGORY_MAP_JSON', ''),
-                                       os.getenv('POS_CATEGORY_MAP_SHA256', ''), day)
+        revision, bindings = _bindings(os.getenv('POS_CATEGORY_MAP_JSON', ''), pin, day)
     except (ValueError, RecursionError) as error:
         if receipt_check and str(error) == 'review_duplicate_sku_mapping':
             return {'sale_day': day.isoformat(), 'observed_at': datetime.now(timezone.utc).isoformat(),
@@ -270,19 +288,31 @@ def read_pos_day(db, day: date, *, receipt_check=False):
         if len(orders) > 1000:
             return None
         events = defaultdict(list)
+        sale_kinds = ('order.finalized', 'inventory.sale_completed',
+                      'order.voided', 'inventory.sale_voided', 'inventory.sale_refunded')
+        if settlement_candidates:
+            # A physical return needs its own canonical disposition and cost
+            # proof; never silently treat it as a plain financial refund.
+            sale_kinds += ('inventory.sale_returned',)
         snapshots = db.scalars(select(SyncOutboxEvent).where(
             SyncOutboxEvent.aggregate_type == 'order', SyncOutboxEvent.aggregate_id.in_([o.id for o in orders]),
-            SyncOutboxEvent.event_type.in_(('order.finalized', 'inventory.sale_completed',
-                                           'order.voided', 'inventory.sale_voided', 'inventory.sale_refunded'))
+            SyncOutboxEvent.event_type.in_(sale_kinds)
         ).limit(2001)).all()
         if len(snapshots) > 2000:
             return None
         for snapshot in snapshots:
             events[snapshot.aggregate_id].append(snapshot)
-        if receipt_check:
+        if receipt_check or settlement_candidates:
             movements = db.scalars(select(CashMovement).where(
                 CashMovement.source_order_id.in_([o.id for o in orders])).limit(3001)).all()
             if len(movements) > 3000:
                 return None
+            if settlement_candidates:
+                from app.services.category_settlement_evidence import project_candidates, read_events
+                settlement_events = read_events(db, orders, movements)
+                if settlement_events is None:
+                    return None
+                return project_candidates(orders, day, revision, pin, started, bindings, movements,
+                                          events, settlement_events)
             return _receipt_check(orders, day, bindings, movements, events)
         return _project(orders, day, revision, bindings, events)
