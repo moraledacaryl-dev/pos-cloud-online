@@ -6,13 +6,15 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from test_category_settlement_evidence import source  # noqa: F401
+from test_category_settlement_evidence import source as _source
 
 from app.api import orders
 from app.models.entities import AuditLog, CatalogItem, ManagerApproval, SyncOutboxEvent, User
 from app.schemas.common import OrderCreate, OrderPaymentCreate, OrderPayPayload, OrderVoidPayload, RefundCreate, RefundLineCreate
 from app.services import inventory_integration as integration
 from app.services.pos_service import create_order, pay_order
+
+source = _source
 
 
 def checkout(source):
