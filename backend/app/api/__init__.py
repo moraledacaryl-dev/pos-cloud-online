@@ -6,6 +6,7 @@ from app.api.audit import router as audit_router
 from app.api.auth import router as auth_router
 from app.api.breakfast import router as breakfast_router
 from app.api.cash import router as cash_router
+from app.api.chiller_source import router as chiller_source_router
 from app.api.catalog import router as catalog_router
 from app.api.customer_display import router as customer_display_router
 from app.api.dashboard import router as dashboard_router
@@ -43,6 +44,7 @@ api_router.include_router(room_charges_router, prefix='/room-charges', tags=['ro
 api_router.include_router(cash_router, prefix='/cash-movements', tags=['cash-movements'])
 api_router.include_router(kitchen_router, prefix='/kitchen', tags=['kitchen'])
 api_router.include_router(reception_summary_router, prefix='/kitchen', tags=['reception-summary'])
+api_router.include_router(chiller_source_router, prefix='/integrations/accounting', tags=['private-chiller-source'])
 api_router.include_router(staff_integrations_router, prefix='/integrations/staff', tags=['staff-integration'])
 api_router.include_router(sync_router, prefix='/sync', tags=['sync'])
 api_router.include_router(system_settings_router, prefix='/system-settings', tags=['system-settings'])
