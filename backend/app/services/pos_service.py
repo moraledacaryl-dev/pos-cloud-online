@@ -1161,6 +1161,15 @@ def create_outbox_event(db: Session, *, aggregate_type: str, aggregate_id: int, 
                     or json.loads(existing.payload_json) != json.loads(json_dumps(payload))):
                 raise ValueError('Finalized sale evidence changed. Review the original order.')
             return existing
+        if 'payment.collected' in (existing.event_type, event_type):
+            # The first persisted payment evidence owns this identity, including
+            # older payloads without an explicit order_id. A retry cannot revise
+            # an Accounting receipt after its original delivery.
+            if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
+                    or existing.aggregate_id != int(aggregate_id)
+                    or json.loads(existing.payload_json) != json.loads(json_dumps(payload))):
+                raise ValueError('Collected payment evidence changed. Review the original order.')
+            return existing
         if str(event_type).startswith('inventory.'):
             # The Inventory receiver may already have applied this event even
             # when its acknowledgement was lost. Rewriting an outbox payload
@@ -2274,6 +2283,10 @@ def pay_order(db: Session, order_id: int, payload: OrderPayPayload, user_id: int
                     idempotency_key=f"room_charge.request_created:{posting['id']}",
                 )
         elif payment.amount_applied > 0:
+            # This is a new receipt event. Keep the canonical source order
+            # separate from payment.id; Accounting reads linked_record_id from
+            # order_id. Do not enrich already-persisted legacy payloads on retry.
+            payment_payload['order_id'] = row.id
             create_outbox_event(
                 db,
                 aggregate_type='order_payment',
