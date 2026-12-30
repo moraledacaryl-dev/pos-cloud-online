@@ -14,6 +14,7 @@ from app.models.entities import CashMovement, CatalogItem, Outlet, Register, Syn
 from app.schemas.common import OrderCreate, OrderPaymentCreate, OrderPayPayload, RefundCreate, RefundLineCreate, RegisterSessionOpen
 from app.services import category_sales_evidence as evidence
 from app.services import category_settlement_evidence as settlement
+from app.services.approval_guard import consume_protected_approval
 from app.services.inventory_integration import _now_text, enqueue_inventory_event
 from app.services.pos_service import create_order, create_refund, now_iso, open_register_session, pay_order
 
@@ -78,9 +79,16 @@ def sale(source, *, tender='gcash', ref='FICT-ONLINE', refund_qty=None, mixed_ca
         enqueue_inventory_event(db, paid, 'sale_completed')
         refund = None
         if refund_qty is not None:
-            refund = create_refund(db, order['id'], RefundCreate(
-                refund_mode='lines', approved_by_user_id=source['owner_id'], reason_text='Fictional refund',
-                lines=[RefundLineCreate(order_line_id=paid['lines'][0]['id'], quantity=refund_qty)]))
+            payload = RefundCreate(
+                refund_mode='lines', reason_text='Fictional refund',
+                lines=[RefundLineCreate(order_line_id=paid['lines'][0]['id'], quantity=refund_qty)])
+            owner = db.get(User, source['owner_id'])
+            with consume_protected_approval(
+                db, requester=owner, payload=payload, approval_type='refund',
+                entity_type='refund', entity_id=order['id'], requested_reason=payload.reason_text,
+            ):
+                refund = create_refund(db, order['id'], payload, cashier_user_id=owner.id, commit=False)
+            db.commit()
         # This is an isolated fictional acknowledgement, not a posted financial
         # record or an actual Inventory/Accounting call.
         for row in db.query(SyncOutboxEvent).filter(SyncOutboxEvent.event_type.in_((
