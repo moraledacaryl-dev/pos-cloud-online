@@ -54,6 +54,7 @@ from app.schemas.common import (
     RegisterUpdate,
     RoomChargePostingStatusUpdate,
 )
+from app.services import booking_provider_identity
 from app.services.approval_service import create_manager_approval
 from app.services.audit_service import write_audit_log
 from app.services.financial_precision import (
@@ -412,6 +413,7 @@ def _serialize_in_house_booking_snapshot(row: InHouseBookingSnapshot) -> dict:
         'departure_date': row.departure_date,
         'booking_status': row.booking_status,
         'beds24_booking_id': row.beds24_booking_id,
+        'provider_identity': booking_provider_identity.public_snapshot_identity(row),
         'source': row.source,
         'is_active': bool(row.is_active),
         'notes': row.notes,
@@ -506,7 +508,9 @@ def _build_room_charge_posting(db: Session, row: PosOrder, payment_row: PosOrder
         raise ValueError('Room charge requires a booking date / stay date.')
     if not room_number:
         raise ValueError('Room charge requires a room number or selected in-house booking.')
-    beds24_booking_id = _clean_text(getattr(payment, 'room_charge_beds24_booking_id', None)) or (snapshot.beds24_booking_id if snapshot else None)
+    beds24_booking_id = booking_provider_identity.selected_booking_reference(
+        snapshot, _clean_text(getattr(payment, 'room_charge_beds24_booking_id', None)),
+    )
     posting = RoomChargePosting(
         posting_uuid=str(uuid.uuid4()),
         order_id=row.id,
@@ -1860,11 +1864,13 @@ def create_in_house_booking_snapshot(db: Session, payload: InHouseBookingSnapsho
     if existing:
         for key, value in data.items():
             setattr(existing, key, value)
+        booking_provider_identity.invalidate(existing, 'manually_edited')
         db.add(existing)
         db.commit()
         db.refresh(existing)
         return _serialize_in_house_booking_snapshot(existing)
     row = InHouseBookingSnapshot(**data)
+    booking_provider_identity.invalidate(row, 'manual_snapshot')
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -1878,6 +1884,7 @@ def update_in_house_booking_snapshot(db: Session, snapshot_id: int, payload: InH
         raise ValueError('In-house booking snapshot not found.')
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(row, key, value)
+    booking_provider_identity.invalidate(row, 'manually_edited')
     db.add(row)
     db.commit()
     db.refresh(row)

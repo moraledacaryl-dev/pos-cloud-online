@@ -19,6 +19,7 @@ from app.models.entities import (
     RoomChargePosting,
     SyncOutboxEvent,
 )
+from app.services import booking_provider_identity
 from app.services.inventory_integration import INVENTORY_EVENT_TYPES, run_inventory_outbox_sync
 from app.services.operations_integration import OPERATIONS_EVENT_PREFIX, run_operations_outbox_sync
 from app.services.pos_service import normalize_kds_station, now_iso, save_setting_json, setting_json
@@ -194,7 +195,14 @@ async def sync_in_house_bookings_from_accounting(
     created = updated = skipped = deactivated = 0
     seen_keys: set[tuple[str, str]] = set()
     inactive_statuses = {'cancelled', 'canceled', 'no_show', 'noshow'}
-    for booking in bookings:
+    observed = datetime.now(timezone.utc)
+    identities = booking_provider_identity.hold_changed_known_bindings(
+        db, booking_provider_identity.for_calendar(bookings, now=observed),
+    )
+    for booking, identity in zip(bookings, identities):
+        if not isinstance(booking, dict):
+            skipped += 1
+            continue
         check_in = _parse_date(booking.get('check_in'))
         check_out = _parse_date(booking.get('check_out'))
         if not check_in or not check_out:
@@ -211,6 +219,8 @@ async def sync_in_house_bookings_from_accounting(
             continue
         external_id = str(booking.get('external_booking_id') or '').strip()
         source_key = external_id or f"accounting:{booking.get('id')}"
+        if not external_id:
+            identity = booking_provider_identity.unavailable('local_fallback')
         status = str(booking.get('status') or 'confirmed').strip() or 'confirmed'
         is_active = status.lower() not in inactive_statuses
         current = first
@@ -245,6 +255,7 @@ async def sync_in_house_bookings_from_accounting(
             if room_code and room_display_name and room_code != room_display_name:
                 note_parts.append(f"room code {room_code}")
             row.notes = '; '.join(part.strip() for part in note_parts if part.strip())
+            booking_provider_identity.persist(row, identity, now=observed)
             db.add(row)
             current += timedelta(days=1)
 
@@ -259,6 +270,7 @@ async def sync_in_house_bookings_from_accounting(
         key = (row.stay_date, row.beds24_booking_id or '')
         if key not in seen_keys and row.is_active:
             row.is_active = False
+            booking_provider_identity.invalidate(row, 'missing_from_calendar')
             db.add(row)
             deactivated += 1
     summary = {
