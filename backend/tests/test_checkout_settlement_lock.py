@@ -1,5 +1,7 @@
 """Protect the financial settlement boundary from stale totals and direct calls."""
 
+import asyncio
+import json
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -23,7 +25,8 @@ from app.schemas.common import (
     OrderPayPayload,
     RegisterSessionOpen,
 )
-from app.services.pos_service import create_order, open_register_session, pay_order
+from app.services.pos_service import create_order, create_outbox_event, open_register_session, pay_order
+from app.services.sync_service import _push_payment_collection
 
 
 def _draft_order():
@@ -266,5 +269,105 @@ def test_direct_settlement_keeps_valid_exact_cent_split_tenders():
         assert db.query(CashMovement).filter(
             CashMovement.source_order_id == order_id,
         ).count() == 1
+    finally:
+        db.close()
+
+
+class _FictionalAccounting:
+    def __init__(self):
+        self.receipts = []
+
+    async def get(self, *args, **kwargs):
+        pytest.fail("Review-only receipt transport must not use a GET duplicate lookup")
+
+    async def post(self, url, json):
+        self.receipts.append((url, json))
+        return SimpleNamespace(status_code=200)
+
+
+def _send_collection(payload):
+    client = _FictionalAccounting()
+    response = asyncio.run(_push_payment_collection(
+        client, "https://accounting.invalid/api",
+        {"current_erp_cashflow_path": "/integrations/pos-review/cashflow"}, payload,
+    ))
+    assert response.status_code == 200
+    assert len(client.receipts) == 1
+    url, body = client.receipts[0]
+    assert url == "https://accounting.invalid/api/integrations/pos-review/cashflow"
+    return body
+
+
+def test_new_online_receipt_links_original_order_not_payment_row():
+    db, order_id = _draft_order()
+    try:
+        result = pay_order(
+            db, order_id, OrderPayPayload(payments=[
+                OrderPaymentCreate(tender_type="cash", amount_applied=60, amount_received=60),
+                OrderPaymentCreate(
+                    tender_type="gcash", amount_applied=40, amount_received=40,
+                    reference_no="GC-SOURCE-ORDER", accounting_financial_account_id=2,
+                ),
+            ]),
+        )
+        payment = db.query(PosOrderPayment).filter_by(order_id=order_id, tender_type="gcash").one()
+        event = db.query(SyncOutboxEvent).filter_by(event_type="payment.collected").one()
+        payload = json.loads(event.payload_json)
+        assert payment.id != order_id  # split tender distinguishes the two identities
+        assert event.aggregate_type == "order_payment"
+        assert event.aggregate_id == payment.id
+        assert event.idempotency_key == f"payment.collected:{payment.id}"
+        assert payload["id"] == payload["order_id"] == order_id == 1
+        assert payload["payment"]["id"] == payment.id
+        assert result["order_no"] == payload["order_no"] == "POS-20260419-000001"
+
+        # Literal producer payload consumed by the paired Accounting replay test.
+        expected = {
+            "transaction_date": "2026-04-19", "direction": "in", "financial_account_id": 2,
+            "module": "restaurant", "category": "POS Settlement", "subcategory": "gcash",
+            "level3_item": "Order POS-20260419-000001", "amount": 40.0,
+            "payment_method": "gcash", "reference_no": "GC-SOURCE-ORDER",
+            "counterparty_name": "Walk-in Guest", "notes": "POS gcash settlement for POS-20260419-000001",
+            "linked_record_type": "pos_order_payment", "linked_record_id": 1,
+            "bir_include": False, "status": "posted", "auto_post_accounting": False,
+            "allow_overdraw": True, "external_source": "dedicated_pos_cloud", "external_id": "GC-SOURCE-ORDER",
+        }
+        assert _send_collection(payload) == expected
+        assert _send_collection(payload) == expected  # identical retries retain paper/provider identity
+        db.refresh(event)
+        event_payload = event.payload_json
+        assert json.loads(event_payload) == payload
+        assert db.query(SyncOutboxEvent).filter_by(event_type="payment.collected").count() == 1
+    finally:
+        db.close()
+
+
+def test_legacy_receipt_payload_is_not_enriched_or_rewritten_on_replay():
+    db, _ = _draft_order()
+    try:
+        legacy = {
+            "id": 12, "order_no": "POS-FICT-12", "business_date": "2026-04-19",
+            "payment": {
+                "id": 91, "tender_type": "gcash", "reference_no": "GC-LEGACY",
+                "amount_applied": 40, "accounting_financial_account_id": 2,
+            },
+        }
+        args = dict(aggregate_type="order_payment", aggregate_id=91, event_type="payment.collected",
+                    idempotency_key="payment.collected:91")
+        event = create_outbox_event(db, payload=legacy, **args)
+        event.status = "failed"
+        db.commit()
+        original_bytes = event.payload_json
+        assert create_outbox_event(db, payload=dict(reversed(list(legacy.items()))), **args).id == event.id
+        assert event.status == "failed"
+        with pytest.raises(ValueError, match="Collected payment evidence changed"):
+            create_outbox_event(db, payload={**legacy, "order_id": 12}, **args)
+        db.rollback()
+        db.refresh(event)
+        assert event.payload_json == original_bytes and event.status == "failed"
+        assert db.query(SyncOutboxEvent).filter_by(event_type="payment.collected").count() == 1
+        old_body = _send_collection(json.loads(event.payload_json))
+        assert old_body["linked_record_id"] is None
+        assert old_body["external_id"] == old_body["reference_no"] == "GC-LEGACY"
     finally:
         db.close()

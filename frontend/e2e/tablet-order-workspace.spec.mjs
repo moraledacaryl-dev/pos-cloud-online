@@ -16,6 +16,8 @@ const catalog = [
 }));
 
 for (const [name, width, height, compact, role] of [
+  ['cashier portrait', 820, 1024, true, 'cashier'],
+  ['cashier landscape', 1024, 768, false, 'cashier'],
   ['phone', 390, 844, true, 'cashier'],
   ['iPad portrait', 768, 1024, true, 'kitchen_barista'],
   ['iPad landscape', 1024, 768, false, 'barista'],
@@ -90,6 +92,18 @@ for (const [name, width, height, compact, role] of [
     }
 
     for (const name of ['Chicken Inasal', 'Creamy Carbonara', 'Garden Lemonade']) {
+      if (name === 'Creamy Carbonara') {
+        const search = catalogPanel.getByPlaceholder('Search menu');
+        await catalogPanel.getByRole('button', { name: 'Mains', exact: true }).click();
+        await search.fill('Carbonara');
+        await expect(catalogPanel.getByText('No matches in Mains.')).toBeVisible({ timeout: 3000 });
+        await catalogPanel.getByRole('button', { name: 'Search all categories' }).click();
+        await expect(search).toHaveValue('Carbonara');
+        await expect(catalogPanel.getByRole('button', { name: /Creamy Carbonara/ })).toBeVisible();
+        await search.fill('no such dish');
+        await catalogPanel.getByRole('button', { name: 'Clear search' }).click();
+        await expect(search).toHaveValue('');
+      }
       await catalogPanel.getByRole('button', { name: new RegExp(name) }).click();
       const configurator = page.getByRole('dialog', { name: 'Configure menu item' });
       await configurator.getByRole('button', { name: 'Add to Order' }).click();

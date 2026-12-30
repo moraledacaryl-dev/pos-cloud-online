@@ -414,6 +414,25 @@ def test_free_practice_keeps_roles_and_learners_separate(training):
     assert client.post("/api/training/resume", json={"id": free["id"]}).status_code == 404
 
 
+def test_ticket_review_distinguishes_unavailable_from_empty(training):
+    _, client, _ = training
+    enrol(client, "kitchen")
+    attempt = begin(client, "acknowledge", "review")
+    steps = " ".join(attempt["steps"])
+    assert "Kitchen, Cafe, Bar" in steps
+    assert "Wait while you see “Loading tickets…”" in steps
+    assert "“Tickets unavailable”, tap Refresh" in steps
+    assert "“No tickets in this view.” means only this view is empty" in steps
+    assert "Cafe" in attempt["question"] and "Tickets unavailable" in attempt["question"]
+    ok(client.get("/api/kitchen/tickets"))
+    for action, status in [("Enter the order again", "active"), ("Assume", "active"), ("Tap Refresh", "passed")]:
+        choice = next(c for c in attempt["choices"] if c["text"].startswith(action))
+        if status == "passed":
+            assert "Tap Start when you begin" in choice["text"]
+        ok(client.post("/api/training/draft", json={"answer": choice["id"]}))
+        assert ok(client.post("/api/training/check", json={}))["status"] == status
+
+
 def test_ticket_recipe_uses_fictional_training_card(training):
     app, client, _ = training
     enrol(client, role="kitchen")

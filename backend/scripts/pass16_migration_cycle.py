@@ -21,11 +21,12 @@ PRICING = "0013_generic_selling_rules"
 PASSWORD = "0014_staff_password_change"
 ORDER_IDENTITY = "0015_order_create_idempotency"
 BREAKFAST = "0016_breakfast_reservation"
-CURRENT = "0017_breakfast_drink_task"
+DRINK = "0017_breakfast_drink_task"
+CURRENT = "0018_booking_provider_identity"
 TABLES = (
     "users", "outlets", "registers", "register_sessions", "catalog_items",
     "pos_orders", "pos_order_lines", "pos_order_payments",
-    "cash_movements", "sync_outbox_events", "audit_logs",
+    "cash_movements", "sync_outbox_events", "audit_logs", "in_house_booking_snapshots",
 )
 
 
@@ -61,7 +62,7 @@ def db_state(url: str) -> tuple[str, set[str], dict[str, tuple[int, str]]]:
         columns = {
             item[0] for item in conn.execute(
                 "SELECT column_name FROM information_schema.columns "
-                "WHERE table_schema = 'public' AND table_name IN ('catalog_items', 'users', 'pos_orders')"
+                "WHERE table_schema = 'public' AND table_name IN ('catalog_items', 'users', 'pos_orders', 'in_house_booking_snapshots')"
             )
         }
         digests = {}
@@ -72,7 +73,8 @@ def db_state(url: str) -> tuple[str, set[str], dict[str, tuple[int, str]]]:
             expr = ("to_jsonb(t) - 'pricing_tags_json' - 'conditional_prices_json'"
                     if table == "catalog_items" else
                     "to_jsonb(t) - 'must_change_password'" if table == "users" else
-                    "to_jsonb(t) - 'creation_payload_digest' - 'breakfast_reservation_id' - 'breakfast_booking_key'" if table == "pos_orders" else "to_jsonb(t)")
+                    "to_jsonb(t) - 'creation_payload_digest' - 'breakfast_reservation_id' - 'breakfast_booking_key'" if table == "pos_orders" else
+                    "to_jsonb(t) - 'provider_identity_json' - 'provider_accounting_booking_id'" if table == "in_house_booking_snapshots" else "to_jsonb(t)")
             rows = [
                 row[0] for row in conn.execute(
                     f"SELECT {expr} FROM {table} t ORDER BY id"
@@ -104,13 +106,15 @@ def verify(url: str, revision: str, baseline: dict[str, tuple[int, str]]) -> Non
     assert actual == revision, (actual, revision)
     for field in ("pricing_tags_json", "conditional_prices_json"):
         assert (field in columns) == (revision != PREVIOUS), (field, revision)
-    assert ("must_change_password" in columns) == (revision in {PASSWORD, ORDER_IDENTITY, BREAKFAST, CURRENT})
-    assert ("creation_payload_digest" in columns) == (revision in {ORDER_IDENTITY, BREAKFAST, CURRENT})
+    assert ("must_change_password" in columns) == (revision in {PASSWORD, ORDER_IDENTITY, BREAKFAST, DRINK, CURRENT})
+    assert ("creation_payload_digest" in columns) == (revision in {ORDER_IDENTITY, BREAKFAST, DRINK, CURRENT})
     for field in ("breakfast_reservation_id", "breakfast_booking_key"):
-        assert (field in columns) == (revision in {BREAKFAST, CURRENT}), (field, revision)
+        assert (field in columns) == (revision in {BREAKFAST, DRINK, CURRENT}), (field, revision)
+    for field in ("provider_identity_json", "provider_accounting_booking_id"):
+        assert (field in columns) == (revision == CURRENT), (field, revision)
     with psycopg.connect(url) as conn:
-        assert (conn.execute("SELECT to_regclass('public.breakfast_drink_tasks')").fetchone()[0] is not None) == (revision == CURRENT)
-        if revision == CURRENT:
+        assert (conn.execute("SELECT to_regclass('public.breakfast_drink_tasks')").fetchone()[0] is not None) == (revision in {DRINK, CURRENT})
+        if revision in {DRINK, CURRENT}:
             assert conn.execute("SELECT count(*) FROM breakfast_drink_tasks").fetchone()[0] == 0
             assert conn.execute("SELECT count(*) FROM users WHERE must_change_password").fetchone()[0] == 0
     assert current == baseline, "Migration changed synthetic financial/catalog source records"
@@ -241,6 +245,29 @@ def main() -> None:
         conn.execute("DELETE FROM breakfast_drink_tasks WHERE order_id=%s AND meal_line_id=%s",(order_id,line_id))
     verify(url, CURRENT, baseline)
     print("PASS16_POPULATED_BREAKFAST_DRINK_DOWNGRADE_REFUSED=PASS", flush=True)
+
+    # Protect server-owned booking provenance without changing any old
+    # snapshots, payments, orders, or outbox records during a rollback cycle.
+    migrate(url, "downgrade", DRINK)
+    verify(url, DRINK, baseline)
+    migrate(url, "upgrade", CURRENT)
+    verify(url, CURRENT, baseline)
+    with psycopg.connect(url) as conn:
+        snapshot_id = conn.execute(
+            "INSERT INTO in_house_booking_snapshots (stay_date, room_number, booking_status, source, "
+            "is_active, beds24_booking_id, provider_identity_json, provider_accounting_booking_id) "
+            "VALUES ('2026-07-16','CI-PROVENANCE','confirmed','accounting_booking_sync',true,'4242001',%s,41) "
+            "RETURNING id", ('{"version":1,"state":"unavailable"}',)
+        ).fetchone()[0]
+    migrate(url, "downgrade", DRINK, expect_failure=True, refusal="Booking provenance exists")
+    assert db_state(url)[0] == CURRENT
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT provider_accounting_booking_id FROM in_house_booking_snapshots WHERE id=%s",
+                            (snapshot_id,)).fetchone()[0] == 41
+        conn.execute("DELETE FROM in_house_booking_snapshots WHERE id=%s", (snapshot_id,))
+    verify(url, CURRENT, baseline)
+    migrate(url, "check")
+    print("PASS16_POPULATED_BOOKING_PROVENANCE_DOWNGRADE_REFUSED=PASS", flush=True)
 
     print(f"MIGRATION_CYCLE_ELAPSED_SECONDS={int(time.monotonic() - started)}")
     print("PASS16_SYNTHETIC_MIGRATION_REHEARSAL=PASS")

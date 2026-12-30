@@ -312,6 +312,8 @@ class InHouseBookingSnapshot(Base, TimestampMixin):
     source: Mapped[str] = mapped_column(String(80), default='manual_snapshot', index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provider_identity_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provider_accounting_booking_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
 
 class RoomChargePosting(Base, TimestampMixin):
