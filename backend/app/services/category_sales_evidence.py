@@ -3,10 +3,10 @@ import json
 import os
 from collections import defaultdict
 from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
 from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -308,7 +308,7 @@ def read_pos_day(db, day: date, *, receipt_check=False, settlement_candidates=Fa
             if len(movements) > 3000:
                 return None
             if settlement_candidates:
-                from app.services.category_settlement_evidence import read_events, project_candidates
+                from app.services.category_settlement_evidence import project_candidates, read_events
                 settlement_events = read_events(db, orders, movements)
                 if settlement_events is None:
                     return None
