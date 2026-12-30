@@ -139,7 +139,7 @@ def test_populated_breakfast_migration_preserves_old_orders(tmp_path):
         assert [x[:-2] for x in c.execute('SELECT * FROM pos_orders').fetchall()]==before
         assert c.execute('SELECT breakfast_reservation_id,breakfast_booking_key FROM pos_orders').fetchall()==[(None,None)]
         assert c.execute('SELECT * FROM pos_order_payments').fetchall()==payments
-        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0017_breakfast_drink_task'
+        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0018_booking_provider_identity'
         assert c.execute('SELECT COUNT(*) FROM breakfast_drink_tasks').fetchone()[0]==0
 
 def test_breakfast_same_booking_charge_once_and_reject_override(setup):
