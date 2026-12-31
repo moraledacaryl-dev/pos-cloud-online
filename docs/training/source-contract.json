@@ -25,7 +25,7 @@
     "backend/app/api/sessions.py": "e5a0ec99017c25035074ce3f2ac53255f67af9f039a60cfd6d98f2c01953b8ed",
     "backend/app/api/staff_integrations.py": "29b7bcc8fd7a1b99e5bd9498fa037203ec44bd4d418c2e5d6cd863739898032f",
     "backend/app/api/sync.py": "8693af689be67745b031bfafad453ed265a81425877bb9dc52a5a13ee586fcae",
-    "backend/app/api/system_settings.py": "48f15fe8c83df45d91342ec739486ecfe1d9c36a48a5041c23b094271872ebef",
+    "backend/app/api/system_settings.py": "3be124563b44c54e8733776643f86d7ff48e9a674820577497a28fe6185b9123",
     "backend/app/core/json_utils.py": "6c52054490354055f618b4c80da253f128c5099e2b2bdd23cc49eca51f8ba585",
     "backend/app/core/logging.py": "8169db2ad15cb8378a6a10d4a3e221b135228585b3db0ae648b35257812c6b03",
     "backend/app/core/logging_config.py": "941d9322949e4c178b4fa5844937923e744d20935b82a4d47f5d318b9e6b0c9d",
@@ -49,7 +49,7 @@
     "backend/app/services/audit_service.py": "153124bad47ab20eb63dcfbf6f1a60c94ccda570d36f4f1bbb6c11a9e9287f55",
     "backend/app/services/auth_service.py": "59c171552806cd9fb9e9929537dd99c71cb8e555befa3734e2cb641bcf95eef3",
     "backend/app/services/breakfast_orders.py": "d4bd2f2055406007f17835d3a90fb09319e7b4ac1220a31add550b376954bd0a",
-    "backend/app/services/breakfast_preparation.py": "678ab2fba0c398f4fb213c07eed44b76c79c92e306ee9046fb67fe1a881162e7",
+    "backend/app/services/breakfast_preparation.py": "602de47113f227bfee5c6d95162627f822dae80d2390d82c5e531f5c1042cc4e",
     "backend/app/services/browser_auth.py": "45a369e2f330bbc6a16fa0ab27a10442233787290132ae0a39dd6f72b815ef37",
     "backend/app/services/catalog_policy.py": "684a320d2cefc0bec539ce5418ab98760a16d453f720a1e495970233b0feb076",
     "backend/app/services/customer_display_security.py": "d640941fadade2e3332fe1bb0fb701d02b6ae75d1760917929fe0bd7730ac9db",
@@ -85,7 +85,7 @@
     "frontend/app/pos-identity.css": "91e355cc29d9edce8f2a4e88e5efaa974de70b6373f8e0cede45d320d6ba564f",
     "frontend/app/pos/page.js": "d7abdd53b9dd99ca62cdb0e4d6a9724a313f4826d6c2968c9d379d07e8b8605f",
     "frontend/app/room-charges/page.js": "9e5e8fe98384a316279691ae8002d0a5ae86d29d411fd7bb1a94bec1bdeb0c0f",
-    "frontend/app/settings/page.js": "37e0ce3986c2dea4d365fa6c2b0a02d141303e1bdb136f7e112fe90c6d09204b",
+    "frontend/app/settings/page.js": "08f7f0fc70bb5fe43f4d6f77b6b68e331433ddae2e020acdfb754254f4f114dd",
     "frontend/app/users/page.js": "02a46ce1a55179814bf7b4d8e073c182290e642cd98c39de671cb693cbf1b233",
     "frontend/components/BreakfastPreparationPanel.js": "ff141dce226b4035ab593213c4f442d8ebecf3ddb1901125b4e18f3e1ded8802",
     "frontend/components/OperationalRoleAccess.js": "3ec348f9cc16e6caf2d428eff691c2f00fa5cdef6951e10336a89f44c25525ba",
@@ -111,7 +111,10 @@
     "backend/app/services/booking_provider_identity.py": "8935032c9729f8ce715aeb4561a31670a8b92a34d1061676c665287e127010c3",
     "backend/app/services/category_settlement_evidence.py": "0d61a92ce904a01a35e5334babd43a29712186def2355e562b743ddaa62a15c5",
     "backend/app/services/inventory_reversal_evidence.py": "cab11bb76ce21bf5a0c6694d01f8a4e9358cd31843d92f0023ae3ed0eba51a08",
-    "backend/app/services/manual_room_posting_assertion.py": "359a703ed86dbc927a461042ff6e75e7f4f0bc5b14d994c6f4c8b60a8be00ca2"
+    "backend/app/services/manual_room_posting_assertion.py": "359a703ed86dbc927a461042ff6e75e7f4f0bc5b14d994c6f4c8b60a8be00ca2",
+    "backend/app/api/breakfast_readiness.py": "0e83fce27cd1dabdaeb139806eb08e2d016560dccacf9cd4323a51e0c04f2c0c",
+    "backend/app/api/reception_breakfast.py": "0c51cc04db322692d2332081a54385a37c5c84248b15e5ea9a0807255f8d6772",
+    "frontend/components/BreakfastReadiness.js": "5502f7137b9bcbf7ee5104c51792502439e8d7487dd3e86a70f307329a471b59"
   },
   "reviewed_candidate_scope": "Owner-review-only breakfast night-before plans, verified guest-slot pickup, separate included drink preparation. Existing employee course and history unchanged; new media/activation pending.",
   "candidate_review": {
@@ -175,5 +178,12 @@
     "activation_confirmed": false,
     "media_approved": false,
     "course_impact": "The existing folio handover, refund and sync lessons still apply. Staff verify the original order and escalate uncertain outcomes. Booking provenance and manual posting evidence do not confirm settlement. Private Chiller matching, transfer review, Inventory reversal checks and the schema upgrade add no employee steps."
+  },
+  "reception_breakfast_setup_review": {
+    "source_commit": "c37366aec50a56dda60bf6fb864d1fdc8363b96f",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "course_impact": "The read-only owner check in Settings does not change employee duties. Reception still verifies bookings through Accounting. Breakfast preparation and sending remain separately gated. The breakfast lesson draft remains outside the employee course."
   }
 }
