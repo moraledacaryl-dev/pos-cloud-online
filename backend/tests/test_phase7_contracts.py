@@ -56,6 +56,8 @@ class FakeClient:
 
     async def post(self, url, json=None):
         self.posts.append((url, json))
+        if url.endswith('/reconciliations'):
+            return FakeResponse(200, {'id': 21, **json})
         return FakeResponse(200, {'ok': True})
 
 
@@ -199,7 +201,7 @@ def test_cash_movement_and_reconciliation_contract_payloads_are_stable():
     assert body['linked_record_type'] == 'pos_cash_movement'
 
     recon_client = FakeClient({('https://acct.test/reconciliations', None): []})
-    recon_payload = {'register_accounting_financial_account_id': 1, 'business_date': '2026-04-20', 'session_code': '2026-04-20-AM-MAIN', 'closing_actual_cash': 1480, 'closing_expected_cash': 1500, 'variance_amount': -20, 'close_mode': 'verified', 'denomination_lines': [{'line_label': '20x24', 'amount': 480, 'sort_order': 1}]}
+    recon_payload = {'register_accounting_financial_account_id': 1, 'business_date': '2026-04-20', 'session_code': '2026-04-20-AM-MAIN', 'closing_actual_cash': 1480, 'closing_expected_cash': 1500, 'variance_amount': -20, 'close_mode': 'verified', 'denomination_lines': [{'line_label': '20x24', 'amount': 480, 'sort_order': 1}, {'line_label': '500x2', 'amount': 1000, 'sort_order': 2}]}
     asyncio.run(_push_reconciliation(recon_client, 'https://acct.test', {}, recon_payload))
     _url, recon_body = recon_client.posts[0]
     assert recon_body['financial_account_id'] == 1

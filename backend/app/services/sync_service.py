@@ -19,7 +19,7 @@ from app.models.entities import (
     RoomChargePosting,
     SyncOutboxEvent,
 )
-from app.services import booking_provider_identity, manual_room_posting_assertion
+from app.services import booking_provider_identity, manual_room_posting_assertion, register_close_evidence
 from app.services.inventory_integration import INVENTORY_EVENT_TYPES, run_inventory_outbox_sync
 from app.services.operations_integration import OPERATIONS_EVENT_PREFIX, run_operations_outbox_sync
 from app.services.pos_service import normalize_kds_station, now_iso, save_setting_json, setting_json
@@ -58,7 +58,8 @@ def _serialize_outbox_event(row: SyncOutboxEvent) -> dict:
         'aggregate_id': row.aggregate_id,
         'event_type': row.event_type,
         'idempotency_key': row.idempotency_key,
-        'payload_json': manual_room_posting_assertion.public_payload(row),
+        'payload_json': ('{}' if row.event_type == register_close_evidence.STRICT_EVENT
+                         else manual_room_posting_assertion.public_payload(row)),
         'status': row.status,
         'retry_count': row.retry_count,
         'next_retry_at': row.next_retry_at,
@@ -530,13 +531,23 @@ async def _find_current_erp_sale(client: httpx.AsyncClient, base: str, path: str
     return None
 
 
-async def _current_erp_reconciliation_exists(client: httpx.AsyncClient, base: str, path: str, account_id: int | None, shift_name: str, business_date: str) -> bool:
-    params = {'account_id': account_id, 'start_date': business_date, 'end_date': business_date, 'limit': 200}
+async def _current_erp_reconciliation_exists(client, base, path, sent):
+    day = sent['reconciliation_date']
+    params = {'account_id': sent['financial_account_id'], 'start_date': day, 'end_date': day, 'limit': 200}
     res = await client.get(_join(base, path), params=params)
-    if not 200 <= res.status_code < 300:
-        raise RuntimeError(f'Accounting reconciliation duplicate check failed with HTTP {res.status_code}.')
-    rows = res.json() or []
-    return any(str(row.get('shift_name') or '') == str(shift_name) for row in rows)
+    if res.status_code != 200:
+        raise RuntimeError('Accounting reconciliation lookup unavailable.')
+    rows = res.json()
+    if (not isinstance(rows, list) or len(rows) >= params['limit']
+            or any(not isinstance(row, dict) or 'shift_name' not in row for row in rows)):
+        raise ValueError('Accounting reconciliation lookup incomplete. Review the original count.')
+    matches = [row for row in rows if row['shift_name'] == sent['shift_name']]
+    if not matches:
+        return False
+    if len(matches) != 1:
+        raise ValueError(register_close_evidence.CONFLICT)
+    register_close_evidence.verify_direct(matches[0], sent)
+    return True
 
 
 async def _push_cash_movement(client: httpx.AsyncClient, base: str, config: dict, payload: dict):
@@ -806,16 +817,16 @@ async def _push_order_void(client: httpx.AsyncClient, base: str, config: dict, p
     return await client.post(_join(base, f"{path}/{sale_id}/void"), json=body)
 
 
+async def _deliver_close(db, row, client, base, config, payload):
+    register_close_evidence.verify_source(db, row, payload)
+    result = await _push_reconciliation(client, base, config, payload)
+    register_close_evidence.verify_source(db, row, payload, acknowledge=True)
+    return result
+
+
 async def _push_reconciliation(client: httpx.AsyncClient, base: str, config: dict, payload: dict):
-    if not payload.get('register_accounting_financial_account_id'):
-        raise ValueError('Register drawer is not mapped to an Accounting financial account. Map the register before retrying this reconciliation.')
+    register_close_evidence.validate_count(payload)
     path = config.get('current_erp_reconciliation_path') or '/reconciliations'
-    exists_path = config.get('current_erp_reconciliations_lookup_path') or path
-    if not _is_review_intake(exists_path) and await _current_erp_reconciliation_exists(
-        client, base, exists_path, payload.get('register_accounting_financial_account_id'),
-        payload.get('session_code'), payload.get('business_date'),
-    ):
-        return None
     mapped = {
         'financial_account_id': payload.get('register_accounting_financial_account_id'),
         'reconciliation_date': payload.get('business_date'),
@@ -825,10 +836,38 @@ async def _push_reconciliation(client: httpx.AsyncClient, base: str, config: dic
         'counted_by': 'Dedicated POS',
         'notes': f"Expected {payload.get('closing_expected_cash')} / variance {payload.get('variance_amount')} / mode {payload.get('close_mode')}",
         'lines': payload.get('denomination_lines') or [
-            {'line_label': 'Counted Cash', 'amount': payload.get('closing_actual_cash') or 0, 'notes': 'Submitted by Dedicated POS', 'sort_order': 0},
+            {'line_label': 'Counted Cash', 'amount': payload['closing_actual_cash'], 'notes': 'Submitted by Dedicated POS', 'sort_order': 0},
         ],
     }
-    return await client.post(_join(base, path), json=mapped)
+    if 'close_identity' in payload:
+        if path != register_close_evidence.REVIEW_PATH or not register_close_evidence.enabled():
+            raise ValueError(register_close_evidence.SOURCE)
+        path += '/v2'
+        mapped['currency'] = 'PHP'
+        mapped['close_identity'] = {k: payload['close_identity'][k] for k in ('version', 'event_uuid', 'closer_staff_id')}
+    # A legacy row cannot acknowledge delivery to the reference-only review inbox.
+    review = _is_review_intake(path)
+    if not review:
+        lookup = config.get('current_erp_reconciliations_lookup_path') or path
+        if await _current_erp_reconciliation_exists(client, base, lookup, mapped):
+            return None
+    if 'close_identity' in mapped:
+        response = await client.post(_join(base, path), json=mapped, follow_redirects=False)
+    else:
+        response = await client.post(_join(base, path), json=mapped)
+    if not 200 <= response.status_code < 300:
+        if response.status_code in {400, 403, 404, 409, 422}:
+            raise ValueError('Accounting held the register close. Check the original count and drawer mapping.')
+        raise RuntimeError('Accounting close delivery unavailable.')
+    try:
+        receipt = response.json()
+    except ValueError:
+        raise ValueError(register_close_evidence.CONFLICT) from None
+    if review:
+        register_close_evidence.verify_review(receipt, mapped)
+    else:
+        register_close_evidence.verify_direct(receipt, mapped)
+    return response
 
 
 def _accounting_void_waits_for_sale(db: Session, row: SyncOutboxEvent) -> bool:
@@ -898,8 +937,8 @@ async def run_outbox_sync(db: Session, limit: int = 25) -> dict:
                     res = await _push_order(client, base, config, payload)
                 elif row.event_type == 'order.voided' and config.get('sync_orders', True):
                     res = await _push_order_void(client, base, config, payload)
-                elif row.event_type == 'session.closed' and config.get('sync_reconciliations', True):
-                    res = await _push_reconciliation(client, base, config, payload)
+                elif row.event_type in register_close_evidence.CLOSE_EVENTS and config.get('sync_reconciliations', True):
+                    res = await _deliver_close(db, row, client, base, config, payload)
                 else:
                     row.status = 'blocked'
                     row.last_error = f'Unsupported or disabled event type: {row.event_type}'
@@ -1032,8 +1071,8 @@ async def retry_outbox_event(db: Session, event_id: int) -> dict:
                 res = await _push_order(client, base, config, payload)
             elif row.event_type == 'order.voided' and config.get('sync_orders', True):
                 res = await _push_order_void(client, base, config, payload)
-            elif row.event_type == 'session.closed' and config.get('sync_reconciliations', True):
-                res = await _push_reconciliation(client, base, config, payload)
+            elif row.event_type in register_close_evidence.CLOSE_EVENTS and config.get('sync_reconciliations', True):
+                res = await _deliver_close(db, row, client, base, config, payload)
             else:
                 row.status = 'blocked'
                 row.last_error = f'Unsupported or disabled event type: {row.event_type}'
