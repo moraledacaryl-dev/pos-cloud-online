@@ -54,7 +54,7 @@ from app.schemas.common import (
     RegisterUpdate,
     RoomChargePostingStatusUpdate,
 )
-from app.services import booking_provider_identity, manual_room_posting_assertion
+from app.services import booking_provider_identity, manual_room_posting_assertion, register_close_evidence
 from app.services.approval_service import create_manager_approval
 from app.services.audit_service import write_audit_log
 from app.services.financial_precision import (
@@ -991,7 +991,8 @@ def _serialize_outbox(row: SyncOutboxEvent) -> dict:
         'aggregate_id': row.aggregate_id,
         'event_type': row.event_type,
         'idempotency_key': row.idempotency_key,
-        'payload_json': manual_room_posting_assertion.public_payload(row),
+        'payload_json': ('{}' if row.event_type == register_close_evidence.STRICT_EVENT
+                         else manual_room_posting_assertion.public_payload(row)),
         'status': 'suppressed' if is_suppressed else row.status,
         'stored_status': row.status,
         'suppressed_reason': suppressed_reason if is_suppressed else None,
@@ -1160,6 +1161,21 @@ def create_outbox_event(db: Session, *, aggregate_type: str, aggregate_id: int, 
     suppression_reason = outbox_suppression_reason(event_type, payload)
     existing = db.query(SyncOutboxEvent).filter(SyncOutboxEvent.idempotency_key == key).first()
     if existing:
+        if existing.event_type in register_close_evidence.CLOSE_EVENTS or event_type in register_close_evidence.CLOSE_EVENTS:
+            # A reopened session reuses its Accounting identity. Preserve the first
+            # submission even when its acknowledgement was lost during transport.
+            if (existing.event_type not in register_close_evidence.CLOSE_EVENTS or event_type != 'session.closed'
+                    or existing.aggregate_type != aggregate_type
+                    or existing.aggregate_id != int(aggregate_id)):
+                raise ValueError('Register close identity conflicts with another event.')
+            original = json.loads(existing.payload_json)
+            if existing.event_type == register_close_evidence.STRICT_EVENT and 'close_identity' not in payload:
+                original.pop('close_identity', None)
+            if original != json.loads(json_dumps(payload)):
+                existing.status = 'blocked'
+                existing.last_error = 'Reclosed shift differs from the original count. Review both records with Accounting.'
+                db.flush()
+            return existing
         if manual_room_posting_assertion.EVENT in (existing.event_type, event_type):
             if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
                     or existing.aggregate_id != int(aggregate_id)
@@ -1204,8 +1220,15 @@ def create_outbox_event(db: Session, *, aggregate_type: str, aggregate_id: int, 
         db.add(existing)
         db.flush()
         return existing
+    event_uuid = str(uuid.uuid4())
+    if event_type == 'session.closed' and register_close_evidence.enabled():
+        # Keep the same uniqueness key across versions. Older workers must hold
+        # this event instead of dropping the extension on the legacy route.
+        event_type = register_close_evidence.STRICT_EVENT
+        payload = dict(payload, close_identity=register_close_evidence.capture(
+            db, payload.get('closed_by_user_id'), event_uuid))
     event = SyncOutboxEvent(
-        event_uuid=str(uuid.uuid4()),
+        event_uuid=event_uuid,
         aggregate_type=aggregate_type,
         aggregate_id=int(aggregate_id),
         event_type=event_type,
@@ -1337,6 +1360,8 @@ def close_register_session(db: Session, session_id: int, payload: RegisterSessio
             'session_code': row.session_code,
             'register_id': row.register_id,
             'business_date': row.business_date,
+            'closed_by_user_id': row.closed_by_user_id,
+            'closed_at': row.closed_at_text,
             'closing_actual_cash': row.closing_actual_cash,
             'closing_expected_cash': row.closing_expected_cash,
             'variance_amount': row.variance_amount,
