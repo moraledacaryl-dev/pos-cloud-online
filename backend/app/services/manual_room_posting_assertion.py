@@ -122,6 +122,22 @@ def preserve_existing(db, row, payload, status, actor_id):
     return False
 
 
+def _original_identity_matches(value, bound):
+    """Documentary identity must remain the original native binding, not a later reassignment."""
+    try:
+        retrieved = _stamp(value['retrieved_at'])
+        return (
+            booking_provider_identity._exact(value, retrieved, new_response=False)
+            and all(value[k] == bound[k] for k in (
+                'property_id', 'booking_id', 'accounting_booking_id', 'arrival', 'departure',
+            ))
+            and _stamp(value['mirrored_at']) <= _stamp(bound['mirrored_at'])
+            and retrieved <= _stamp(bound['retrieved_at'])
+        )
+    except (AttributeError, ValueError, KeyError, TypeError, OverflowError):
+        return False
+
+
 def prepare(db, row, payload, actor_id, *, now=None):
     """Only new positive canonical snapshot transitions emit a documentary lead."""
     now = now or datetime.now(timezone.utc)
@@ -150,7 +166,7 @@ def prepare(db, row, payload, actor_id, *, now=None):
         initial = _json(original.payload_json)
         old = initial.get('room_charge_posting') or {}
         old_snapshot = old.get('booking_snapshot') or {}
-        old_identity = old_snapshot.get('provider_identity') or {}
+        old_identity = initial.get('original_provider_identity') or {}
         amount = _centavos(row.charge_amount)
         if (old.get('id') != row.id or old.get('posting_uuid') != row.posting_uuid
                 or old.get('booking_snapshot_id') != row.booking_snapshot_id
@@ -161,9 +177,7 @@ def prepare(db, row, payload, actor_id, *, now=None):
                 or initial.get('reverses_source_id') is not None
                 or (initial.get('order') or {}).get('order_no') != row.order.order_no
                 or old_snapshot.get('id') != snapshot.id or old_snapshot.get('beds24_booking_id') != identity['booking_id']
-                or old_identity.get('version') != 1 or old_identity.get('state') != 'mirrored_identity'
-                or old_identity.get('source') != 'accounting_beds24_mirror'
-                or _stamp(old_identity.get('mirrored_at')) > _stamp(identity['mirrored_at'])):
+                or not _original_identity_matches(old_identity, identity)):
             return None, 'original_snapshot_provenance_unavailable'
         digest = _digest(reference)
         key = f'{EVENT}:{digest}'
@@ -204,8 +218,14 @@ def verify_delivery(db, event, data):
     try:
         current = booking_provider_identity.snapshot_identity(row.booking_snapshot) if row and row.booking_snapshot else {}
         bound = data.get('provider_identity') or {}
+        initial = _json(original.payload_json) if original else {}
+        original_snapshot = (initial.get('room_charge_posting') or {}).get('booking_snapshot') or {}
+        old_identity = initial.get('original_provider_identity') or {}
         if (not original or original.status != 'synced' or not row
                 or current.get('state') != 'mirrored_identity'
+                or not _original_identity_matches(old_identity, bound)
+                or old_identity.get('mirrored_at') != data.get('initial_mirrored_at')
+                or original_snapshot.get('id') != data.get('booking_snapshot_id')
                 or any(current.get(k) != bound.get(k) for k in ('property_id', 'booking_id', 'accounting_booking_id', 'arrival', 'departure'))
                 or _stamp(current.get('mirrored_at')) < _stamp(bound.get('mirrored_at'))
                 or data.get('event_type') != EVENT or data.get('version') != 1
@@ -227,4 +247,14 @@ def verify_delivery(db, event, data):
 
 
 def public_payload(event):
-    return '{"state":"private_unverified_manual_posting_assertion"}' if event.event_type == EVENT else event.payload_json
+    if event.event_type == EVENT:
+        return '{"state":"private_unverified_manual_posting_assertion"}'
+    if event.event_type == 'room_charge.request_created':
+        try:
+            data = _json(event.payload_json)
+            if 'original_provider_identity' in data:
+                data.pop('original_provider_identity')
+                return json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+        except (ValueError, TypeError, RecursionError):
+            return '{}'
+    return event.payload_json

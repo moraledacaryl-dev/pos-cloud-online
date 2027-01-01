@@ -2339,12 +2339,20 @@ def pay_order(db: Session, order_id: int, payload: OrderPayPayload, user_id: int
         elif _normalize_tender_type(payment.tender_type) in FOLIO_PENDING_TENDERS and payment.amount_applied > 0:
             posting = next((item for item in (payment_payload.get('room_charge_postings') or []) if int(item.get('order_payment_id') or 0) == int(payment.id)), None)
             if posting:
+                # Keep the original native identity privately on this immutable
+                # positive source event, not on staff-facing order serialization.
+                # Missing/legacy identity remains unavailable; never backfill.
+                snapshot = db.get(InHouseBookingSnapshot, posting.get('booking_snapshot_id')) if posting.get('booking_snapshot_id') else None
+                original_identity = booking_provider_identity.snapshot_identity(snapshot) if snapshot else None
+                request_payload = {'order': payment_payload, 'room_charge_posting': posting}
+                if original_identity and original_identity.get('state') == 'mirrored_identity':
+                    request_payload['original_provider_identity'] = original_identity
                 create_outbox_event(
                     db,
                     aggregate_type='room_charge_posting',
                     aggregate_id=posting['id'],
                     event_type='room_charge.request_created',
-                    payload={'order': payment_payload, 'room_charge_posting': posting},
+                    payload=request_payload,
                     idempotency_key=f"room_charge.request_created:{posting['id']}",
                 )
         elif payment.amount_applied > 0:
