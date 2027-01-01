@@ -72,7 +72,7 @@
     "backend/app/services/security_admin_policy.py": "c55bcf086413888f26a83b8d6c08793ea93110ddf9f17acdf62f3e2c64c08f19",
     "backend/app/services/selling_rules.py": "4d7449e7baa48dda27cf4604045773eeb2f4fecf29212be8c05579f627b0f2da",
     "backend/app/services/staff_identity_service.py": "7a48946ccda7b3ac1f8777750c2a18a789f7e3bbf62297402e581df4e20b5ebd",
-    "backend/app/services/register_close_evidence.py": "92aee498c79f008114cd64451e8605bbfe1c9032a2bd3a1483541da0d0980b48",
+    "backend/app/services/register_close_evidence.py": "3525b12447c38495f2fba56c757ededdf3dd9cfb3dd7d4bd74109d69da81b3ef",
     "backend/app/services/sync_service.py": "4cd4af00ecff39e398c155c8754772f881af67fee72714bf96b65bdfd6e740b1",
     "backend/app/services/ticket_recipe_service.py": "112811089a430c9421b9b863c498659297cce01910ed55cb08efd7fdb37b5618",
     "backend/app/workers/sync_worker.py": "43fca12ae0bd4909639b1144e35b73b2fe8981fb980af8d843edc62f63c40810",
@@ -201,5 +201,14 @@
     "activation_confirmed": false,
     "media_approved": false,
     "course_impact": "The read-only owner check in Settings does not change employee duties. Reception still verifies bookings through Accounting. Breakfast preparation and sending remain separately gated. The breakfast lesson draft remains outside the employee course."
+  },
+  "independent_register_receipt_review": {
+    "source_commit": "517f96ba689aaf7be754993f8b46fdbe1d79b6cb",
+    "accounting_source_commit": "a95806f31f1877c9746e3e84dcc729b1d3843760",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "lesson_draft": "docs/training/REGISTER-CLOSE-REVIEW-OWNER.md",
+    "course_impact": "Reviewed Count and close, Record a difference, Reopen and Sync review against the changed exact receipt validator. Staff keep the physical count and original signed close packet; a retry may acknowledge an independently reviewed reference but never prove cash posting. Reviewer must differ from original closer; no new employee action or authority, and no candidate activation or media distribution."
   }
 }
