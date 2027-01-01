@@ -276,3 +276,28 @@ def test_same_native_binding_refreshed_after_charge_retains_original_evidence(ct
     payload = json.loads(event_for(db, posting).payload_json)
     assert payload['initial_mirrored_at'] == initial['mirrored_at']
     assert original.payload_json and json.loads(original.payload_json)['original_provider_identity'] == initial
+
+def test_room_charge_original_cannot_be_rewritten_or_retrofitted(ctx, monkeypatch):
+    db, _, _, _ = ctx
+    posting = charge(ctx, synchronize(db, monkeypatch, [calendar_row()])[0].id)
+    row = original_for(db, posting)
+    payload = json.loads(row.payload_json)
+    key = row.idempotency_key
+    def replay(data):
+        return create_outbox_event(db, aggregate_type=row.aggregate_type, aggregate_id=row.aggregate_id,
+            event_type=row.event_type, idempotency_key=key, payload=data)
+    assert replay(payload).id == row.id
+    changed = json.loads(row.payload_json)
+    changed['original_provider_identity']['property_id'] = '9999999'
+    with pytest.raises(ValueError, match='evidence changed'):
+        replay(changed)
+    db.rollback()
+    assert json.loads(original_for(db, posting).payload_json) == payload
+    legacy = json.loads(row.payload_json)
+    legacy.pop('original_provider_identity')
+    row.payload_json = json.dumps(legacy)
+    db.commit()
+    with pytest.raises(ValueError, match='evidence changed'):
+        replay(payload)
+    db.rollback()
+    assert json.loads(original_for(db, posting).payload_json) == legacy

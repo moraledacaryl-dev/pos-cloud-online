@@ -1188,6 +1188,14 @@ def create_outbox_event(db: Session, *, aggregate_type: str, aggregate_id: int, 
                     or json.loads(existing.payload_json) != json.loads(json_dumps(payload))):
                 raise ValueError('Finalized sale evidence changed. Review the original order.')
             return existing
+        if 'room_charge.request_created' in (existing.event_type, event_type):
+            # The first POS charge request owns the evidence. Never retrofit
+            # a legacy request with newly observed booking identity on retry.
+            if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
+                    or existing.aggregate_id != int(aggregate_id)
+                    or json.loads(existing.payload_json) != json.loads(json_dumps(payload))):
+                raise ValueError('Room charge request evidence changed. Review the original event.')
+            return existing
         if 'payment.collected' in (existing.event_type, event_type):
             # The first persisted payment evidence owns this identity, including
             # older payloads without an explicit order_id. A retry cannot revise
