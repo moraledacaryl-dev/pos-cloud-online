@@ -308,3 +308,25 @@ def test_strict_recheck_before_ack(strict_shift):
     client.post = while_sending
     assert asyncio.run(sync.run_outbox_sync(db))['blocked'] == 1
     assert len(client.posts) == 1 and not event.synced_at
+
+
+@pytest.mark.parametrize('change,allowed', [
+    ({}, True), ({'reviewer_staff_id': 701}, False), ({'reviewer_staff_id': True}, False),
+    ({'independent_review': 'unavailable'}, False), ({'owner_review_recorded': False}, False),
+    ({'cash_posting': 'posted'}, False), ({'review_state': 'ready_for_review'}, False),
+])
+def test_strict_independently_reviewed_retry(strict_shift, change, allowed):
+    db, event, client = strict_shift
+    client.status = 503
+    assert asyncio.run(sync.run_outbox_sync(db))['failed'] == 1
+    row = client.review
+    row.update(status='accepted', reviewed_at='2026-10-09T05:00:00Z', reviewed_by='fictional-owner')
+    row['validation'].update(result='reference_linked', target_type='pos_register_reconciliation',
+                             target_id=row['proposed_links']['target_id'])
+    row['register_close_receipt'].update(review_state='accepted', independent_review='verified',
+                                         reviewer_staff_id=702, owner_review_recorded=True)
+    row['register_close_receipt'].update(change)
+    client.status = 200
+    result = asyncio.run(sync.retry_outbox_event(db, event.id))
+    assert result['synced' if allowed else 'blocked'] == 1
+    assert bool(event.synced_at) == allowed

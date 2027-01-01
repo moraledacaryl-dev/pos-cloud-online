@@ -152,8 +152,15 @@ def verify_review(row, sent):
                             reviewer_staff_id=None, independent_review='unavailable', owner_review_recorded=None,
                             review_state='ready_for_review', cash_posting='unverified')
             proof = row['register_close_receipt']
-            if (row['status'] != 'ready_for_review'
-                    or json.dumps({k: proof[k] for k in expected}, sort_keys=True) != json.dumps(expected, sort_keys=True)):
+            if row['status'] == 'accepted':
+                reviewer = proof.get('reviewer_staff_id')
+                if not _id(reviewer) or reviewer == identity['closer_staff_id']:
+                    raise ValueError
+                expected.update(reviewer_staff_id=reviewer, independent_review='verified',
+                                owner_review_recorded=True, review_state='accepted')
+            elif row['status'] != 'ready_for_review':
+                raise ValueError
+            if json.dumps(proof, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError
         links = row['proposed_links']
         validation = row['validation']
