@@ -9,8 +9,9 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.settings import settings
-from app.models.entities import SyncOutboxEvent
-from app.services.inventory_reversal_evidence import canonical_uuid, check_reversal, proved_return_lines, valid_ack
+from app.models.entities import PosOrderLine, SyncOutboxEvent
+from app.services import inventory_modifier_mapping
+from app.services.inventory_reversal_evidence import canonical_uuid, check_reversal, original_sale, proved_return_lines, valid_ack
 from app.services.pos_service import create_outbox_event
 
 INVENTORY_EVENT_TYPES = {
@@ -66,6 +67,7 @@ def build_inventory_event(order: dict, event_type: str, *, return_lines: list[di
 
     lines = []
     unmapped_lines = []
+    modifier_proofs = []
     source_lines = return_lines if event_type == 'sale_returned' else (order.get('lines') or [])
     for line in source_lines:
         external_product_id = str(line.get('external_product_id') or line.get('sku_code') or line.get('external_sku_id') or '').strip()
@@ -73,17 +75,22 @@ def build_inventory_event(order: dict, event_type: str, *, return_lines: list[di
             line.get('quantity'),
             item_name=str(line.get('item_name_snapshot') or line.get('item_name') or external_product_id or 'unknown item'),
         )
-        # A POS group/option choice does not authorize an Inventory recipe.
-        # Hold the entire sale via the existing unmapped-line gate, including
-        # legacy label-only choices. Never translate or emit a default key.
+        proof = None
         if event_type == 'sale_completed' and line.get('modifier_evidence'):
-            unmapped_lines.append({
-                'catalog_item_id': line.get('catalog_item_id'),
-                'item_name': line.get('item_name_snapshot'),
-                'quantity': quantity,
-                'reason': 'modifier_mapping_required',
-            })
-            continue
+            try:
+                if not settings.inventory_modifier_mapping_enabled or not canonical_uuid(order_uuid):
+                    raise ValueError('Mapping is disabled or sale identity is unavailable.')
+                proof = inventory_modifier_mapping.resolve(
+                    line, external_product_id, settings.inventory_modifier_mapping_json,
+                    settings.inventory_modifier_mapping_sha256)
+            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                # Hold entire sale, never emit a partial recipe or guessed key.
+                unmapped_lines.append({
+                    'catalog_item_id': line.get('catalog_item_id'),
+                    'item_name': line.get('item_name_snapshot'),
+                    'quantity': quantity, 'reason': 'modifier_mapping_required',
+                })
+                continue
         if not external_product_id:
             unmapped_lines.append({
                 'catalog_item_id': line.get('catalog_item_id'),
@@ -92,6 +99,14 @@ def build_inventory_event(order: dict, event_type: str, *, return_lines: list[di
             })
             continue
         event_line = {'external_product_id': external_product_id, 'quantity': quantity}
+        if proof is not None:
+            event_line['inventory_modifier_keys'] = proof['inventory_modifier_keys']
+            modifier_proofs.append(proof)
+        elif (event_type == 'sale_completed' and settings.inventory_modifier_mapping_enabled
+              and canonical_uuid(order_uuid) and line.get('modifier_evidence') == []):
+            event_line['inventory_modifier_keys'] = []
+        if event_type == 'sale_returned' and 'inventory_modifier_keys' in line:
+            event_line['inventory_modifier_keys'] = inventory_modifier_mapping.inventory_keys(line['inventory_modifier_keys'])
         if event_type == 'sale_returned':
             disposition = str(line.get('inventory_disposition') or '').strip().lower()
             if disposition not in {'restore_stock', 'waste'}:
@@ -111,6 +126,7 @@ def build_inventory_event(order: dict, event_type: str, *, return_lines: list[di
         'lines': lines,
         '_unmapped_lines': unmapped_lines,
         '_order_no': order.get('order_no'),
+        **({'_modifier_mapping_evidence': modifier_proofs} if modifier_proofs else {}),
     }
 
 
@@ -289,6 +305,24 @@ async def run_inventory_outbox_sync(db: Session, limit: int = 25, *, event_id: i
             _mark_blocked(db, row, 'Inventory handoff blocked: sale contains no Inventory-mapped lines.')
             blocked += 1
             continue
+        captured_selection = (
+            row.event_type == INVENTORY_EVENT_TYPES['sale_completed']
+            and canonical_uuid(payload['external_sale_id'])
+            and db.query(PosOrderLine.id).filter(
+                PosOrderLine.order_id == row.aggregate_id,
+                PosOrderLine.modifier_evidence_json.is_not(None),
+                PosOrderLine.modifier_evidence_json != '[]',
+            ).first() is not None
+        )
+        if (row.event_type == INVENTORY_EVENT_TYPES['sale_completed']
+                and (captured_selection or '_modifier_mapping_evidence' in payload
+                     or any('inventory_modifier_keys' in line for line in payload['lines']))):
+            try:
+                original_sale(db, row.aggregate_id, payload['external_sale_id'], synced=False)
+            except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RecursionError):
+                _mark_blocked(db, row, 'Original POS modifier mapping evidence requires review.')
+                blocked += 1
+                continue
         if canonical_uuid(payload['external_sale_id']) and row.event_type != INVENTORY_EVENT_TYPES['sale_completed']:
             try:
                 check_reversal(db, row, payload)

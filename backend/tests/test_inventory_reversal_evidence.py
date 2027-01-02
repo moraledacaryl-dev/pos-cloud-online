@@ -1,6 +1,7 @@
 """Actual fictional POS checkout/protected void/refund -> Inventory wire evidence."""
 import asyncio
 import json
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -224,3 +225,115 @@ def test_canonical_generic_success_does_not_acknowledge_sale_and_exact_retry_can
     mode['ack'] = 'exact'
     assert deliver(source, sale_id)['synced'] == 1
     assert calls[0] == calls[1] == calls[2]
+
+def configured_mapping(monkeypatch, *, option_id=8, state='approved', key='fixture-extra', pin=True, duplicate=False):
+    row = {'catalog_item_id': 1, 'external_product_id': '101',
+           'pos_choices': [{'group_id': 7, 'option_id': option_id}],
+           'inventory_modifier_keys': [key], 'state': state,
+           'review_reference': 'fictional-review-1'}
+    raw = json.dumps({'revision': 'fixture-v1', 'rows': [row, row] if duplicate else [row]})
+    monkeypatch.setattr(integration.settings, 'inventory_modifier_mapping_enabled', True)
+    monkeypatch.setattr(integration.settings, 'inventory_modifier_mapping_json', raw)
+    monkeypatch.setattr(integration.settings, 'inventory_modifier_mapping_sha256', sha256(raw.encode()).hexdigest() if pin else '')
+
+
+def checkout_with_modifier(source, *, choice=8, empty=False, omitted=False):
+    with Session(source['engine']) as db:
+        item = db.get(CatalogItem, 1)
+        item.modifier_groups_json = json.dumps([{'id': 7, 'mode': 'single',
+            'options': [{'id': choice, 'label': 'Fixture Extra', 'price_delta': '5'}]}])
+        db.commit()
+        line = {'catalog_item_id': 1, 'quantity': 3}
+        if not omitted:
+            line['modifiers'] = [] if empty else [{'id': '7', 'labels': ['Fixture Extra']}]
+        order = create_order(db, OrderCreate(register_session_id=source['session_id'], lines=[line]))
+        total = 75 if empty or omitted else 90
+        paid = pay_order(db, order['id'], OrderPayPayload(payments=[
+            OrderPaymentCreate(tender_type='gcash', amount_applied=total, amount_received=total,
+                               reference_no='FICT-MODIFIER-PAYMENT', accounting_financial_account_id=72)]))
+        row = integration.enqueue_inventory_event(db, paid, 'sale_completed')
+        return paid, row.id
+
+
+@pytest.mark.parametrize('case', ['disabled', 'wrong_type', 'pending', 'revoked', 'duplicate', 'unpinned', 'label_only'])
+def test_reviewed_mapping_holds_unknown_or_unapproved_selection(source, monkeypatch, case):
+    calls, _ = transport(monkeypatch)
+    configured_mapping(monkeypatch, option_id='8' if case == 'wrong_type' else 8,
+                       state=case if case in ('pending', 'revoked') else 'approved',
+                       duplicate=case == 'duplicate', pin=case != 'unpinned')
+    if case == 'disabled':
+        monkeypatch.setattr(integration.settings, 'inventory_modifier_mapping_enabled', False)
+    paid, sale_id = checkout_with_modifier(source, choice=None if case == 'label_only' else 8)
+    assert paid['status'] == 'paid'
+    assert deliver(source, sale_id)['blocked'] == 1
+    assert calls == []
+
+
+@pytest.mark.parametrize('kind', ['void', 'return'])
+def test_reviewed_modifier_sale_retry_and_reversal_keep_original_vector(source, monkeypatch, kind):
+    calls, mode = transport(monkeypatch)
+    configured_mapping(monkeypatch)
+    paid, sale_id = checkout_with_modifier(source)
+    assert paid['status'] == 'paid'
+    sale = by_kind(source, 'inventory.sale_completed')
+    body = json.loads(sale.payload_json)
+    assert body['lines'] == [{'external_product_id': '101', 'quantity': 3.0,
+                              'inventory_modifier_keys': ['fixture-extra']}]
+    assert body['_modifier_mapping_evidence'][0]['review_reference'] == 'fictional-review-1'
+    mode['ack'] = 'generic'
+    assert deliver(source, sale_id)['retrying'] == 1
+    with Session(source['engine']) as db:
+        db.get(CatalogItem, 1).sku_code = 'REPLACEMENT'
+        db.get(SyncOutboxEvent, sale_id).next_retry_at = None
+        db.commit()
+    configured_mapping(monkeypatch, key='new-fixture-key')
+    mode['ack'] = 'exact'
+    assert deliver(source, sale_id)['synced'] == 1
+    assert calls[0] == calls[1]
+    assert '_modifier_mapping_evidence' not in calls[0]
+    assert by_kind(source, 'inventory.sale_completed').payload_json == sale.payload_json
+    if kind == 'void':
+        with Session(source['engine']) as db:
+            owner = db.get(User, source['owner_id'])
+            orders.cancel_order(paid['id'], OrderVoidPayload(reason='Fictional modifier void'),
+                                db=db, current_user=owner)
+        event = by_kind(source, 'inventory.sale_voided')
+        expected = calls[0]['lines']
+    else:
+        explicit_refund(source, paid)
+        event = by_kind(source, 'inventory.sale_returned')
+        expected = [{'external_product_id': '101', 'quantity': 1.0,
+                     'inventory_modifier_keys': ['fixture-extra'], 'inventory_disposition': 'waste'}]
+    assert deliver(source, event.id)['synced'] == 1
+    assert calls[-1]['lines'] == expected
+
+
+@pytest.mark.parametrize('missing', [False, True])
+def test_known_empty_selection_is_not_legacy_unknown(source, monkeypatch, missing):
+    calls, _ = transport(monkeypatch)
+    configured_mapping(monkeypatch)
+    _, sale_id = checkout_with_modifier(source, empty=not missing, omitted=missing)
+    assert deliver(source, sale_id)['synced'] == 1
+    assert ('inventory_modifier_keys' not in calls[0]['lines'][0]) == missing
+    if not missing:
+        assert calls[0]['lines'][0]['inventory_modifier_keys'] == []
+
+
+@pytest.mark.parametrize('tampering', ['keys', 'missing_proof', 'both_removed'])
+def test_tampered_mapping_snapshot_blocks_delivery(source, monkeypatch, tampering):
+    calls, _ = transport(monkeypatch)
+    configured_mapping(monkeypatch)
+    _, sale_id = checkout_with_modifier(source)
+    with Session(source['engine']) as db:
+        row = db.get(SyncOutboxEvent, sale_id)
+        body = json.loads(row.payload_json)
+        if tampering == 'keys':
+            body['lines'][0]['inventory_modifier_keys'] = ['different-key']
+        else:
+            body.pop('_modifier_mapping_evidence')
+            if tampering == 'both_removed':
+                body['lines'][0].pop('inventory_modifier_keys')
+        row.payload_json = json.dumps(body)
+        db.commit()
+    assert deliver(source, sale_id)['blocked'] == 1
+    assert calls == []

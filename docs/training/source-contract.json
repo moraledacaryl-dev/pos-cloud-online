@@ -1,6 +1,7 @@
 {
   "production_commit": "446e464a71793cf5f5b5777edc98b77c1e549a3a",
   "protected_files": {
+    "backend/app/services/inventory_modifier_mapping.py": "a175a440f4b1b3d8df8f06e9d297c32601f7284af139b79676265e221e78e16c",
     "backend/app/services/modifier_evidence.py": "764109ce2165b36baad671eb66ac2db4fa218055942d43dfe0665d15feb1089d",
     "backend/alembic/versions/0019_pos_modifier_evidence.py": "3c0d551d239495cd2e02863330a49131975f5c13f5a9ca5c766b77c2a63f5be0",
     "backend/alembic/versions/0001_initial_schema.py": "d1078d787da6c105d81db598bd2e3e4bb5174f4974f1182864885c0ffe96cadd",
@@ -33,7 +34,7 @@
     "backend/app/core/logging_config.py": "941d9322949e4c178b4fa5844937923e744d20935b82a4d47f5d318b9e6b0c9d",
     "backend/app/core/migrations.py": "5c8e65127b977f7d83cf02fd08134f48bae8e2910f61a876455fc7a14b2683fa",
     "backend/app/core/rate_limit.py": "46e8e50b8d5a3209e58959d8e0c47c00a558048c4c9d52c684a988243873e50b",
-    "backend/app/core/settings.py": "cfd44a3a69926c889d78063deb452b6bc4bfff670e207df109413ef01814e60f",
+    "backend/app/core/settings.py": "0772ed35f7eb2f886977811a0f265cc2a6e53180baca349e0fe15a6dbd54b249",
     "backend/app/db/database.py": "c38c82248c53961db6f46678b150378f8060960ea110a5797e7abd170ec010a0",
     "backend/app/main.py": "c138eadbfbc8c67b1a394a50fcefa40057696b3d3e81debd71c6987936ecd553",
     "backend/app/models/__init__.py": "b178a813897bdf5283d91ecf7be1b05b4e93e4093d0b3824a9a4340f8cdb25f0",
@@ -56,7 +57,7 @@
     "backend/app/services/catalog_policy.py": "684a320d2cefc0bec539ce5418ab98760a16d453f720a1e495970233b0feb076",
     "backend/app/services/customer_display_security.py": "d640941fadade2e3332fe1bb0fb701d02b6ae75d1760917929fe0bd7730ac9db",
     "backend/app/services/financial_precision.py": "928c9b9989873659475f481613c3795227e803f1db9c573cb09319ac69199a88",
-    "backend/app/services/inventory_integration.py": "5db562c0749e38fb28368a80236cab60257386a21c517d2141eaf92704d6ea71",
+    "backend/app/services/inventory_integration.py": "686fe7bd238e1c8a82b7b61b25f2987c8625c1217ad650c0bc18562b9421c962",
     "backend/app/services/kds_stream.py": "19abcf79602e319d67bd0c56958ae4c77cb87d9f80e75d58bb67fed6ee25cb45",
     "backend/app/services/kds_stream_security.py": "df9bf3b606dbebeb4f36b3706bbbb4bdb2fc903cae98ded87e816890a89c4ea5",
     "backend/app/services/operations_integration.py": "42d87816b3c644801db65c70b0ebe1ddd1f4441661ad6b3e2812c2fe5daf9eb5",
@@ -113,7 +114,7 @@
     "backend/app/api/chiller_source.py": "2d243819c191db98240f469efc6be142172cfe67f06c832780f142aa986b6c67",
     "backend/app/services/booking_provider_identity.py": "8935032c9729f8ce715aeb4561a31670a8b92a34d1061676c665287e127010c3",
     "backend/app/services/category_settlement_evidence.py": "0d61a92ce904a01a35e5334babd43a29712186def2355e562b743ddaa62a15c5",
-    "backend/app/services/inventory_reversal_evidence.py": "cab11bb76ce21bf5a0c6694d01f8a4e9358cd31843d92f0023ae3ed0eba51a08",
+    "backend/app/services/inventory_reversal_evidence.py": "59e1b4c03e03f4a704641bda47f22431a5b7fb86ce7bc3239c4b549be13daf77",
     "backend/app/services/manual_room_posting_assertion.py": "e57a82ca110903e9d2b7a220986f2bd50607dc5531845ed0f886ce96d165ad3f",
     "backend/app/api/breakfast_readiness.py": "0e83fce27cd1dabdaeb139806eb08e2d016560dccacf9cd4323a51e0c04f2c0c",
     "backend/app/api/reception_breakfast.py": "0c51cc04db322692d2332081a54385a37c5c84248b15e5ea9a0807255f8d6772",
@@ -226,5 +227,12 @@
     "activation_confirmed": false,
     "media_approved": false,
     "course_impact": "Reviewed the existing Add the requested item option, Change an unpaid order, Hold and resume an order, and Read a sync problem and hand it over lessons. Staff already choose the actual item option, preserve the original saved order and do not alter acted-on tickets or replace failed deliveries with new sales. Persisted POS modifier evidence preserves exact accepted options and restores them when reopening. Unmapped selected modifiers remain an Inventory review hold, not a cashier step or posting confirmation. No new employee action, media approval or real mapping activation."
+  },
+  "reviewed_inventory_modifier_combination_mapping": {
+    "source_commit": "8125f6cd35b7a49052ebe574a2a0a6fce709ee88",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "course_impact": "Reviewed Add the requested item option, Read a sync problem and hand it over, Choose the correct stock treatment and Refund only the approved part of a sale against the default-off mapping contract. Staff keep choosing actual options, preserve original sale and escalate existing failed delivery rather than duplicate. Refund is not a stock return. The owner-reviewed private mapping does not add employee actions or imply a configured recipe route; no activation, production commit, course lesson or media approval changed."
   }
 }
