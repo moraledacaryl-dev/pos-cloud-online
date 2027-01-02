@@ -504,3 +504,18 @@ def test_room_charge_lessons_preserve_select_only_and_pending_handoff():
     assert "current posting status" in pending["correct"]
     assert "actual receipt/date" in pending["problem"]
     assert "A new room charge for the same amount." in pending["wrong"]
+
+
+def test_modifier_evidence_keeps_original_order_and_sync_lesson_rules():
+    modifier, edit, held, sync = (BY_ID[key] for key in (
+        "modifiers", "edit-order", "hold-order", "sync-review",
+    ))
+    assert "cashier" in modifier["roles"]
+    assert (modifier["route"], modifier["kind"]) == ("/pos", "modifier")
+    assert "Choose Extra cheese" in " ".join(modifier["steps"])
+    assert "price and kitchen instruction stay together" in modifier["rule"]
+    assert "keep that line intact" in edit["rule"]
+    assert "order number has not changed" in " ".join(held["steps"])
+    assert "sale and delivery to another application are separate facts" in sync["rule"]
+    assert "Do not create another sale" in sync["problem"]
+    assert "existing event and destination" in sync["correct"]

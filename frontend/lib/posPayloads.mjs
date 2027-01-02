@@ -7,6 +7,21 @@ const amount = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+// Restore the exact accepted POS selection, not today's catalog labels or IDs.
+// Missing means a legacy/omitted choice; never promote it to an explicit [].
+export function savedModifierCartFields(line) {
+  if (!Object.prototype.hasOwnProperty.call(line, 'modifier_evidence')) {
+    return { modifierEvidenceUnknown: true };
+  }
+  if (!Array.isArray(line.modifier_evidence)) return { modifierEvidenceUnknown: true };
+  return {
+    metadata: { groups: line.modifier_evidence.map((group) => ({
+      id: group.group_id,
+      selections: group.options.map((option) => ({ label: option.label, price_delta: option.price_delta })),
+    })), bundles: [] },
+  };
+}
+
 export function buildOrderWritePayload({
   sessionId,
   discountApprovalUserId,
@@ -33,10 +48,10 @@ export function buildOrderWritePayload({
       quantity: row.quantity,
       unit_price: row.price,
       discount_amount: amount(row.discount_amount),
-      modifiers: (row.metadata?.groups || []).map((group) => ({
+      ...(row.modifierEvidenceUnknown ? {} : { modifiers: (row.metadata?.groups || []).map((group) => ({
         id: group.id,
         labels: (group.selections || []).map((option) => option.label),
-      })),
+      })) }),
       note: row.note || null,
     })),
   };

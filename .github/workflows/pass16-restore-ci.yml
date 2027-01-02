@@ -37,7 +37,7 @@ jobs:
       RATE_LIMIT_ENABLED: 'false'
       RATE_LIMIT_BACKEND: memory
       ACCOUNTING_API_TOKEN: synthetic-placeholder-only
-      EXPECTED_HEAD: 0018_booking_provider_identity
+      EXPECTED_HEAD: 0019_pos_modifier_evidence
       TARGET_DATABASE_URL: postgresql://pos:pos@127.0.0.1:5432/pos_pass16_restore_ci
 
     steps:
@@ -121,6 +121,7 @@ jobs:
           grep -q '^PASS16_POPULATED_PRICING_DOWNGRADE_REFUSED=PASS$' /tmp/pass16-migration-cycle.txt
           grep -q '^PASS16_PENDING_PASSWORD_DOWNGRADE_REFUSED=PASS$' /tmp/pass16-migration-cycle.txt
           grep -q '^PASS16_POPULATED_BOOKING_PROVENANCE_DOWNGRADE_REFUSED=PASS$' /tmp/pass16-migration-cycle.txt
+          grep -q '^PASS16_POPULATED_MODIFIER_EVIDENCE_DOWNGRADE_REFUSED=PASS$' /tmp/pass16-migration-cycle.txt
           grep -Eq '^MIGRATION_CYCLE_ELAPSED_SECONDS=[0-9]+$' /tmp/pass16-migration-cycle.txt
           grep -q '^PASS16_SYNTHETIC_MIGRATION_REHEARSAL=PASS$' /tmp/pass16-migration-cycle.txt
           PASS16_SYNTHETIC_RESTORE=1 python backend/scripts/pass16_synthetic_financial_restore.py verify | tee -a /tmp/pass16-rehearsal.txt

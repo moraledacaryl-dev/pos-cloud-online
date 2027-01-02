@@ -69,7 +69,7 @@ def test_restore_rehearsal_rejects_missing_revision_and_unsafe_database_urls(tmp
         **os.environ,
         'BACKUP_FILE': str(backup),
         'NON_PRODUCTION_CONFIRM': 'I_CONFIRM_NON_PRODUCTION_RESTORE_TARGET',
-        'EXPECTED_HEAD': '0018_booking_provider_identity',
+        'EXPECTED_HEAD': '0019_pos_modifier_evidence',
         'TARGET_DATABASE_URL': 'postgresql://ci:ci@127.0.0.1:5432/pos_pass16_restore_ci',
     }
 
@@ -98,7 +98,7 @@ def test_isolated_restore_workflow_remains_synthetic_and_uses_no_production_envi
     assert 'postgres:16' in workflow
     assert 'pos_pass16_source' in workflow
     assert 'pos_pass16_restore_ci' in workflow
-    assert 'EXPECTED_HEAD: 0018_booking_provider_identity' in workflow
+    assert 'EXPECTED_HEAD: 0019_pos_modifier_evidence' in workflow
     assert 'PASS 16 NON-PRODUCTION RESTORE REHEARSAL: PASS' in workflow
     assert 'pg_dump' in workflow and 'pg_restore --list' in workflow
     assert 'PASS16_SYNTHETIC_RESTORE=1 python backend/scripts/pass16_synthetic_financial_restore.py seed' in workflow
@@ -265,6 +265,7 @@ def test_synthetic_restore_runs_protected_migration_roundtrip():
         'PASS16_POPULATED_PRICING_DOWNGRADE_REFUSED=PASS',
         'PASS16_PENDING_PASSWORD_DOWNGRADE_REFUSED=PASS',
         'PASS16_POPULATED_BOOKING_PROVENANCE_DOWNGRADE_REFUSED=PASS',
+        'PASS16_POPULATED_MODIFIER_EVIDENCE_DOWNGRADE_REFUSED=PASS',
         'PASS16_SYNTHETIC_MIGRATION_REHEARSAL=PASS',
     ):
         assert marker in script

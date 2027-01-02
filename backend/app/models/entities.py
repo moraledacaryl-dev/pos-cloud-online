@@ -218,6 +218,7 @@ class PosOrder(Base, TimestampMixin):
     __table_args__ = (Index('uq_pos_breakfast_reservation', 'breakfast_reservation_id', unique=True),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_uuid: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    creation_modifier_presence: Mapped[str | None] = mapped_column(Text, nullable=True)
     creation_payload_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     breakfast_reservation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     breakfast_booking_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -256,6 +257,7 @@ class PosOrder(Base, TimestampMixin):
 
 class PosOrderLine(Base, TimestampMixin):
     __tablename__ = 'pos_order_lines'
+    modifier_evidence_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey('pos_orders.id'), index=True)
     catalog_item_id: Mapped[int] = mapped_column(ForeignKey('catalog_items.id'), index=True)

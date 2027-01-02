@@ -73,6 +73,17 @@ def build_inventory_event(order: dict, event_type: str, *, return_lines: list[di
             line.get('quantity'),
             item_name=str(line.get('item_name_snapshot') or line.get('item_name') or external_product_id or 'unknown item'),
         )
+        # A POS group/option choice does not authorize an Inventory recipe.
+        # Hold the entire sale via the existing unmapped-line gate, including
+        # legacy label-only choices. Never translate or emit a default key.
+        if event_type == 'sale_completed' and line.get('modifier_evidence'):
+            unmapped_lines.append({
+                'catalog_item_id': line.get('catalog_item_id'),
+                'item_name': line.get('item_name_snapshot'),
+                'quantity': quantity,
+                'reason': 'modifier_mapping_required',
+            })
+            continue
         if not external_product_id:
             unmapped_lines.append({
                 'catalog_item_id': line.get('catalog_item_id'),
@@ -266,6 +277,10 @@ async def run_inventory_outbox_sync(db: Session, limit: int = 25, *, event_id: i
 
         unmapped = payload.get('_unmapped_lines') or []
         if unmapped:
+            if any(item.get('reason') == 'modifier_mapping_required' for item in unmapped):
+                _mark_blocked(db, row, 'Inventory handoff requires reviewed POS modifier mapping.')
+                blocked += 1
+                continue
             names = ', '.join(str(item.get('item_name') or item.get('catalog_item_id') or 'unknown item') for item in unmapped[:5])
             _mark_blocked(db, row, f'Inventory handoff blocked: POS lines are missing Inventory SKU mapping ({names}).')
             blocked += 1

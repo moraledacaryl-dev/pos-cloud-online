@@ -54,7 +54,7 @@ from app.schemas.common import (
     RegisterUpdate,
     RoomChargePostingStatusUpdate,
 )
-from app.services import booking_provider_identity, manual_room_posting_assertion, register_close_evidence
+from app.services import booking_provider_identity, manual_room_posting_assertion, modifier_evidence, register_close_evidence
 from app.services.approval_service import create_manager_approval
 from app.services.audit_service import write_audit_log
 from app.services.financial_precision import (
@@ -909,6 +909,8 @@ def _serialize_order(row: PosOrder, include_lines: bool = True, db: Session | No
                 'external_menu_item_id': line.external_menu_item_id,
                 'external_sku_id': line.external_sku_id,
                 'inventory_menu_item_id': line.catalog_item.inventory_menu_item_id if getattr(line, 'catalog_item', None) else None,
+                **({'modifier_evidence': json.loads(line.modifier_evidence_json)}
+                   if getattr(line, 'modifier_evidence_json', None) is not None else {}),
                 'inventory_variant_id': line.catalog_item.inventory_variant_id if getattr(line, 'catalog_item', None) else None,
                 'item_name_snapshot': line.item_name_snapshot,
                 'prep_station': normalize_kds_station(line.prep_station),
@@ -1470,7 +1472,9 @@ def find_order_creation_replay(db, payload, user_id):
     row = db.query(PosOrder).filter(PosOrder.order_uuid == order_uuid).populate_existing().first()
     if row is None:
         return None
-    if row.creation_payload_digest != digest or row.cashier_user_id != user_id:
+    if (row.creation_payload_digest != digest or row.cashier_user_id != user_id
+            or (row.creation_modifier_presence is not None
+                and row.creation_modifier_presence != modifier_evidence.creation_presence(payload.lines))):
         raise OrderCreateReplayConflict('This creation request was already used. Check Orders before submitting a new ticket.')
     result = get_order(db,row.id)
     result['creation_replayed'] = True
@@ -1506,6 +1510,7 @@ def create_order(db: Session, payload: OrderCreate, user_id: int | None = None, 
     row = PosOrder(
         order_uuid=request_uuid or str(uuid.uuid4()),
         creation_payload_digest=digest,
+        creation_modifier_presence=modifier_evidence.creation_presence(payload.lines),
         breakfast_reservation_id=breakfast_authorization.get("reservation_id") if breakfast_authorization else None,
         breakfast_booking_key=breakfast_authorization.get("booking_key") if breakfast_authorization else None,
         order_no=f'PENDING-{uuid.uuid4()}',
@@ -1697,6 +1702,8 @@ def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads, *, breakfast
         if requested_status not in {'held', 'queued'}:
             requested_status = 'queued'
         planned_lines.append(PosOrderLine(
+            modifier_evidence_json=modifier_evidence.capture(
+                item, catalog.modifier_groups_json, requested_modifiers),
             catalog_item_id=catalog.id,
             external_menu_item_id=catalog.external_menu_item_id,
             external_sku_id=catalog.external_sku_id,
@@ -1721,13 +1728,25 @@ def _rebuild_order_lines(db: Session, row: PosOrder, line_payloads, *, breakfast
             line.catalog_item_id, line.external_menu_item_id, line.external_sku_id,
             line.item_name_snapshot, line.prep_station, _quantity(line.quantity),
             _money(line.unit_price), _money(line.discount_amount), _money(line.line_total),
-            (line.note or ''),
+            (line.note or ''), line.modifier_evidence_json,
         )
+
+    def same_ticket(saved, planned):
+        saved_signature = ticket_signature(saved)
+        planned_signature = ticket_signature(planned)
+        if saved_signature == planned_signature:
+            return True
+        # A pre-evidence ticket may be reopened by an older client that sends
+        # an empty default. Retain the original unknown instead of asserting
+        # that a historical selection was explicitly empty.
+        return (saved.modifier_evidence_json is None
+                and planned.modifier_evidence_json == '[]'
+                and saved_signature[:-1] == planned_signature[:-1])
 
     unmatched = list(row.lines)
     additions = []
     for planned in planned_lines:
-        candidate = next((line for line in unmatched if ticket_signature(line) == ticket_signature(planned)), None)
+        candidate = next((line for line in unmatched if same_ticket(line, planned)), None)
         if candidate is None:
             additions.append(planned)
         else:

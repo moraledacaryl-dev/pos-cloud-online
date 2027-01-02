@@ -139,3 +139,193 @@ def test_rejected_modifier_edit_keeps_original_lines_and_totals_before_rollback(
     persisted = db.get(PosOrder, order['id'])
     assert [line.id for line in persisted.lines] == [original_line_id]
     assert Decimal(str(persisted.total_amount)) == Decimal('100.00')
+
+
+def test_modifier_presence_on_original_create_and_replay(db):
+    from uuid import uuid4
+
+    from app.services.pos_service import OrderCreateReplayConflict
+
+    item, session = _order_context(db)
+    key = str(uuid4())
+    omitted = {'catalog_item_id': item}
+    empty = {**omitted, 'modifiers': []}
+
+    def request(lines):
+        return OrderCreate(register_session_id=session, client_request_id=key, lines=lines)
+
+    order = create_order(db, request([omitted, empty]))
+    assert 'modifier_evidence' not in order['lines'][0]
+    assert order['lines'][1]['modifier_evidence'] == []
+    assert create_order(db, request([omitted, empty]))['creation_replayed']
+    with pytest.raises(OrderCreateReplayConflict):
+        create_order(db, request([empty, omitted]))
+    # Historical requests had no presence mask. Preserve their original digest.
+    db.get(PosOrder, order['id']).creation_modifier_presence = None
+    db.commit()
+    assert create_order(db, request([empty, omitted]))['creation_replayed']
+
+
+def test_original_choices_survive_catalog_change_and_hold_inventory(db):
+    from uuid import uuid4
+
+    from app.models.entities import SyncOutboxEvent
+    from app.schemas.common import OrderPayPayload
+    from app.services.inventory_integration import enqueue_inventory_event
+    from app.services.inventory_reversal_evidence import original_sale
+    from app.services.pos_service import pay_order
+
+    item, session = _order_context(db)
+    catalog = db.get(CatalogItem, item)
+    catalog.external_sku_id = 91
+    groups = json.loads(catalog.modifier_groups_json)
+    groups[1]['options'][1]['id'] = 'jelly'
+    catalog.modifier_groups_json = json.dumps(groups)
+    db.commit()
+    request = OrderCreate(register_session_id=session, client_request_id=str(uuid4()), lines=[
+        {'catalog_item_id': item, 'modifiers': [
+            {'id': 'sinkers', 'labels': ['Jelly', 'Pearls'], 'option_id': 'client-guess'},
+        ]},
+    ])
+    order = create_order(db, request)
+    expected = [{'group_id': 'sinkers', 'options': [
+        {'option_id': 'jelly', 'label': 'Jelly', 'price_delta': '15.00'},
+        {'option_id': None, 'label': 'Pearls', 'price_delta': '10.00'},
+    ]}]
+    assert order['lines'][0]['modifier_evidence'] == expected
+    order = pay_order(db, order['id'], OrderPayPayload(payments=[
+        {'tender_type': 'cash', 'amount_applied': 125, 'amount_received': 125},
+    ]), commit=False)
+    finalized = db.query(SyncOutboxEvent).filter_by(event_type='order.finalized').one()
+    sale = enqueue_inventory_event(db, order, 'sale_completed')
+    original = json.loads(sale.payload_json)
+    assert not original['lines']
+    assert original['_unmapped_lines'][0]['reason'] == 'modifier_mapping_required'
+    groups[1]['options'][1]['id'] = 'replacement'
+    catalog.modifier_groups_json = json.dumps(groups)
+    db.commit()
+    replay = create_order(db, request)
+    assert replay['lines'][0]['modifier_evidence'] == expected
+    assert json.loads(finalized.payload_json)['lines'][0]['modifier_evidence'] == expected
+    assert enqueue_inventory_event(db, replay, 'sale_completed').id == sale.id
+    void = enqueue_inventory_event(db, replay, 'sale_voided')
+    assert json.loads(void.payload_json)['_unmapped_lines'] == original['_unmapped_lines']
+    assert json.loads(sale.payload_json) == original
+    with pytest.raises(ValueError, match='requires review'):
+        original_sale(db, order['id'], order['order_uuid'], synced=False)
+
+
+def test_equal_price_modifier_edits_do_not_reuse_accepted_tickets(db):
+    item, session = _order_context(db)
+    catalog = db.get(CatalogItem, item)
+    groups = json.loads(catalog.modifier_groups_json)
+    groups[1]['options'][1]['price_delta'] = '10'
+    catalog.modifier_groups_json = json.dumps(groups)
+    db.commit()
+
+    def line(label):
+        return {'catalog_item_id': item, 'quantity': 1, 'modifiers': [{'id': 'sinkers', 'labels': [label]}]}
+
+    order = create_order(db, OrderCreate(register_session_id=session, lines=[line('Jelly')]))
+    saved = db.get(PosOrder, order['id']).lines[0]
+    saved.kitchen_status = 'ready'
+    db.commit()
+    with pytest.raises(ValueError, match='Kitchen has already acted'):
+        update_order(db, order['id'], OrderUpdate(lines=[line('Pearls')]))
+    assert json.loads(saved.modifier_evidence_json)[0]['options'][0]['label'] == 'Jelly'
+
+
+def test_legacy_default_empty_does_not_invent_evidence_or_recreate_ready_ticket(db):
+    item, session = _order_context(db)
+    order = create_order(db, OrderCreate(register_session_id=session, lines=[{'catalog_item_id': item}]))
+    saved = db.get(PosOrder, order['id']).lines[0]
+    saved.kitchen_status = 'ready'
+    ticket_id = saved.id
+    db.commit()
+    result = update_order(db, order['id'], OrderUpdate(lines=[
+        {'catalog_item_id': item, 'quantity': 1, 'modifiers': []},
+    ]))
+    assert result['lines'][0]['id'] == ticket_id
+    assert 'modifier_evidence' not in result['lines'][0]
+
+
+def test_typed_catalog_identifiers_and_ambiguous_duplicate_group(db):
+    item, session = _order_context(db)
+    catalog = db.get(CatalogItem, item)
+    groups = json.loads(catalog.modifier_groups_json)
+    groups[0]['id'] = 7
+    groups[0]['options'][0]['id'] = 8
+    catalog.modifier_groups_json = json.dumps(groups)
+    db.commit()
+    request = OrderCreate(register_session_id=session, lines=[
+        {'catalog_item_id': item, 'modifiers': [{'id': '7', 'labels': ['Extra shot']}]},
+    ])
+    order = create_order(db, request)
+    assert order['lines'][0]['modifier_evidence'] == [{
+        'group_id': 7, 'options': [{'option_id': 8, 'label': 'Extra shot', 'price_delta': '20.00'}],
+    }]
+    groups.append({**groups[0], 'id': '7'})
+    catalog.modifier_groups_json = json.dumps(groups)
+    db.commit()
+    with pytest.raises(ValueError, match='group identity is ambiguous'):
+        create_order(db, request)
+
+
+def test_reopen_selected_ticket_keeps_exact_original_selection(db):
+    item, session = _order_context(db)
+    selection = [{'id': 'sinkers', 'labels': ['Jelly', 'Pearls']}]
+    request = OrderCreate(register_session_id=session, lines=[
+        {'catalog_item_id': item, 'quantity': 1, 'modifiers': selection},
+    ])
+    order = create_order(db, request)
+    saved = db.get(PosOrder, order['id']).lines[0]
+    saved.kitchen_status = 'ready'
+    ticket_id = saved.id
+    db.commit()
+    result = update_order(db, order['id'], OrderUpdate(lines=[
+        {'catalog_item_id': item, 'quantity': 1, 'modifiers': selection, 'unit_price': 125},
+    ]))
+    assert result['lines'][0]['id'] == ticket_id
+    assert result['lines'][0]['modifier_evidence'] == order['lines'][0]['modifier_evidence']
+
+
+@pytest.mark.parametrize('fresh', [False, True])
+def test_modifier_migration_keeps_legacy_choices_unknown(fresh):
+    from importlib.util import module_from_spec, spec_from_file_location
+    from pathlib import Path
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import inspect
+    version_path = Path(__file__).resolve().parents[1] / 'alembic/versions/0019_pos_modifier_evidence.py'
+    spec = spec_from_file_location('modifier_migration', version_path)
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    engine = create_engine('sqlite:///:memory:')
+    with engine.begin() as con:
+        if fresh:
+            Base.metadata.create_all(con)
+        else:
+            con.exec_driver_sql('CREATE TABLE pos_orders (id INTEGER PRIMARY KEY)')
+            con.exec_driver_sql('CREATE TABLE pos_order_lines (id INTEGER PRIMARY KEY)')
+            con.exec_driver_sql('INSERT INTO pos_orders VALUES (1)')
+            con.exec_driver_sql('INSERT INTO pos_order_lines VALUES (1)')
+        with Operations.context(MigrationContext.configure(con)):
+            migration.upgrade()
+            for table, field in migration.FIELDS:
+                assert {c['name']: c for c in inspect(con).get_columns(table)}[field]['nullable']
+                if not fresh:
+                    assert con.exec_driver_sql(f'SELECT {field} FROM {table}').scalar() is None
+            if not fresh:
+                for table, field in migration.FIELDS:
+                    con.exec_driver_sql(f"UPDATE {table} SET {field} = '[]'")
+                    with pytest.raises(RuntimeError, match='Original POS modifier evidence exists'):
+                        migration.downgrade()
+                    for name, column in migration.FIELDS:
+                        assert column in {c['name']: c for c in inspect(con).get_columns(name)}
+                    assert con.exec_driver_sql(f'SELECT {field} FROM {table}').scalar() == '[]'
+                    con.exec_driver_sql(f'UPDATE {table} SET {field} = NULL')
+            migration.downgrade()
+            for table, field in migration.FIELDS:
+                assert field not in {c['name'] for c in inspect(con).get_columns(table)}
+    engine.dispose()
