@@ -1,6 +1,8 @@
 {
   "production_commit": "446e464a71793cf5f5b5777edc98b77c1e549a3a",
   "protected_files": {
+    "backend/app/services/modifier_evidence.py": "764109ce2165b36baad671eb66ac2db4fa218055942d43dfe0665d15feb1089d",
+    "backend/alembic/versions/0019_pos_modifier_evidence.py": "5ba108ce5cb18f2f0ade2831db4ed5b5bc7204afcb107b2a9870243ad05fdf26",
     "backend/alembic/versions/0001_initial_schema.py": "d1078d787da6c105d81db598bd2e3e4bb5174f4974f1182864885c0ffe96cadd",
     "backend/alembic/versions/0016_breakfast_reservation.py": "7dba2b0f5483e80b45e4780ba790255e820c824fbbd3e0f063b6dd7177586d1d",
     "backend/alembic/versions/0017_breakfast_drink_task.py": "0a3e03f02e34130f694f5a5847bf80ffc3942559081b3f3eadf674b83c6ca3af",
@@ -36,7 +38,7 @@
     "backend/app/main.py": "c138eadbfbc8c67b1a394a50fcefa40057696b3d3e81debd71c6987936ecd553",
     "backend/app/models/__init__.py": "b178a813897bdf5283d91ecf7be1b05b4e93e4093d0b3824a9a4340f8cdb25f0",
     "backend/app/models/customer_display.py": "daf948507ca962b58c7365e789ff6d01a198c46f42cb91225f0f171717f115b3",
-    "backend/app/models/entities.py": "fd50ee31ddf031d93e72b9c8b825e6cf667b0c2385d74224f9c8d74bfdf3ccfe",
+    "backend/app/models/entities.py": "f8a0eed57728fcf18721f5fe6d9dbf1b12b6fd41461a1d14cf3807677f8cffe4",
     "backend/app/models/schema_alignment.py": "a7da3f457f3896e04a6769f3d26a377cc86e6f459abac9eb7071f11cfaf6ccd0",
     "backend/app/models/staff_identity.py": "b24157d4069b27772dc027b11721b90200385cb57501947f034560fc467041e0",
     "backend/app/schemas/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -54,7 +56,7 @@
     "backend/app/services/catalog_policy.py": "684a320d2cefc0bec539ce5418ab98760a16d453f720a1e495970233b0feb076",
     "backend/app/services/customer_display_security.py": "d640941fadade2e3332fe1bb0fb701d02b6ae75d1760917929fe0bd7730ac9db",
     "backend/app/services/financial_precision.py": "928c9b9989873659475f481613c3795227e803f1db9c573cb09319ac69199a88",
-    "backend/app/services/inventory_integration.py": "99f2e1bcac68ed49c2f7d25dc4e9be52a7019d9f86b73fa9021c02d6e7e8020f",
+    "backend/app/services/inventory_integration.py": "5db562c0749e38fb28368a80236cab60257386a21c517d2141eaf92704d6ea71",
     "backend/app/services/kds_stream.py": "19abcf79602e319d67bd0c56958ae4c77cb87d9f80e75d58bb67fed6ee25cb45",
     "backend/app/services/kds_stream_security.py": "df9bf3b606dbebeb4f36b3706bbbb4bdb2fc903cae98ded87e816890a89c4ea5",
     "backend/app/services/operations_integration.py": "42d87816b3c644801db65c70b0ebe1ddd1f4441661ad6b3e2812c2fe5daf9eb5",
@@ -63,7 +65,7 @@
     "backend/app/services/order_state_policy.py": "3f192de782e1280ded9698553396291680d453c30182e4821b07a8559ccc9303",
     "backend/app/services/payment_control_policy.py": "9b0ba64f5318f17c9f79220b95fe852b08b9e6aa15aa4823321f097ffdc6f5be",
     "backend/app/services/permission_service.py": "8cb8293c020b08f6fb91f084a57bce5f9c33935fe3d36f08bdfbedc5295f8f00",
-    "backend/app/services/pos_service.py": "f4403623ccfe73dcefed8dd0262e08464da0dddefad2db47b9b3cf44932611f3",
+    "backend/app/services/pos_service.py": "f8bcd8570cad865294781edb5cf4d4af09759354e4cc63742908e80885a04028",
     "backend/app/services/recipe_service.py": "7cc4bedb01d0b0fc0d7d5b50639b388be490a5083d9c54170fc43fa3679937db",
     "backend/app/services/refund_domain.py": "8a337e4f5f62c179c4e9577c581846242754d8b4f6222cdad894304c75341cdb",
     "backend/app/services/reliability_policy.py": "8ff9be6dbd3f85c0d7501df08bbba95aa113a40c54e6e568096be6b9dab81353",
@@ -84,7 +86,7 @@
     "frontend/app/login/page.js": "589195aba0d9b859aa9db7a16c2097f76465aaf93ae35b6ad5927b9fa329d53a",
     "frontend/app/orders/page.js": "b3406153387fba2d9277614db10f7c59e5c755f4d292afb2ac96c2e2c3ad472b",
     "frontend/app/pos-identity.css": "91e355cc29d9edce8f2a4e88e5efaa974de70b6373f8e0cede45d320d6ba564f",
-    "frontend/app/pos/page.js": "d7abdd53b9dd99ca62cdb0e4d6a9724a313f4826d6c2968c9d379d07e8b8605f",
+    "frontend/app/pos/page.js": "b96b7f2a0e862cc6bfa6adcab5a709204fcd4943ab1e7fefc08c08f473f11cb4",
     "frontend/app/room-charges/page.js": "9e5e8fe98384a316279691ae8002d0a5ae86d29d411fd7bb1a94bec1bdeb0c0f",
     "frontend/app/settings/page.js": "08f7f0fc70bb5fe43f4d6f77b6b68e331433ddae2e020acdfb754254f4f114dd",
     "frontend/app/users/page.js": "02a46ce1a55179814bf7b4d8e073c182290e642cd98c39de671cb693cbf1b233",
@@ -96,7 +98,7 @@
     "frontend/lib/kitchen.js": "65efe34c7d46e8d3fea2755a38e8a43b848c0e3da662d8dbe9f3f572794c1a58",
     "frontend/lib/orderReview.mjs": "c407e185d87d194a67ec9e07464ce6a641ab92c2a06507e4406bfb9d758354b6",
     "frontend/lib/permissions.js": "a34541184a1f0af91e3a9d2cd55cb9cf37edc6405e36768dc8fdbbe79b566f8d",
-    "frontend/lib/posPayloads.mjs": "c5fc1b94cf7a088880a2b6f6c4de416620125888dbf850ba54b9267afc02ee63",
+    "frontend/lib/posPayloads.mjs": "6cf65fc356cfad32e28a145f6dd5b9fd6a001d5010e79603794fe5d579212067",
     "frontend/lib/posWorkspace.mjs": "f2d623d2a4130376c610c1e9a6800a6fae2936999073d617f3d745bf18ab69c8",
     "frontend/lib/routes.js": "a4d1c1aa56f60d74f085c13a08bf27529fd5404ec00586b05c60a57fa35a870b",
     "frontend/components/StaffWorkRoles.js": "a00ce3f1ff20470f75f9d8d95f73bc6a1c8f16ad8168eb98950ac40d588012be",
@@ -217,5 +219,12 @@
     "activation_confirmed": false,
     "media_approved": false,
     "course_impact": "Reviewed D01 room-charge, D02 wrong-guest and D03 folio-status. The original native booking identity remains private. Missing or conflicting evidence cannot support a manual posting lead. Cashiers select a verified stay, stop on mismatch and hand off the original pending order to Reception. A posting is not proof of payment. No new employee action or permission."
+  },
+  "modifier_evidence_review": {
+    "source_commit": "ca4b98bf1dfe8c354469b717cc1e87f9c6e4bf16",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "course_impact": "Reviewed the existing Add the requested item option, Change an unpaid order, Hold and resume an order, and Read a sync problem and hand it over lessons. Staff already choose the actual item option, preserve the original saved order and do not alter acted-on tickets or replace failed deliveries with new sales. Persisted POS modifier evidence preserves exact accepted options and restores them when reopening. Unmapped selected modifiers remain an Inventory review hold, not a cashier step or posting confirmation. No new employee action, media approval or real mapping activation."
   }
 }
