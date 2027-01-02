@@ -10,6 +10,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.models.entities import AuditLog, ManagerApproval, PosOrder, Refund, SyncOutboxEvent
+from app.services import inventory_modifier_mapping
 from app.services.approval_service import protected_payload_digest
 
 MAX_LINES = 1000
@@ -83,13 +84,28 @@ def original_sale(db, order_id, order_uuid, *, synced):
             and captured.get('id') == order_id and captured.get('order_uuid') == order_uuid
             and captured.get('order_no') == order.order_no and captured.get('status') in ('paid', 'folio_pending')
             and isinstance(captured.get('lines'), list) and len(captured['lines']) == len(sale['lines']))
+    proofs = sale.get('_modifier_mapping_evidence', [])
+    require(isinstance(proofs, list) and all(isinstance(p, dict) and type(p.get('line_id')) is int for p in proofs))
+    by_line = {p['line_id']: p for p in proofs}
+    require(len(by_line) == len(proofs))
     mapped = {}
     for final_line, inventory_line in zip(captured['lines'], sale['lines']):
         require(isinstance(final_line, dict) and isinstance(inventory_line, dict)
                 and type(final_line.get('id')) is int and final_line['id'] > 0 and final_line['id'] not in mapped
                 and _line_key(final_line) == _line_key(inventory_line)
-                and set(inventory_line) == {'external_product_id', 'quantity'})
+                and set(inventory_line) in ({'external_product_id', 'quantity'},
+                    {'external_product_id', 'quantity', 'inventory_modifier_keys'}))
+        if 'inventory_modifier_keys' in inventory_line:
+            keys = inventory_modifier_mapping.inventory_keys(inventory_line['inventory_modifier_keys'])
+            if keys:
+                inventory_modifier_mapping.verify_snapshot(
+                    final_line, _line_key(inventory_line)[0], keys, by_line.pop(final_line['id'], None))
+            else:
+                require(final_line.get('modifier_evidence') == [])
+        else:
+            require(not final_line.get('modifier_evidence'))
         mapped[final_line['id']] = inventory_line
+    require(not by_line)
     return order, original, sale, mapped
 
 
@@ -140,16 +156,20 @@ def proved_return_lines(db, order_id, order_uuid, return_id, *, synced=False):
         requested[ident] = qty
         if disposition == 'waste':
             result.append({'external_product_id': _line_key(mapped[ident])[0],
-                           'quantity': float(qty), 'inventory_disposition': 'waste'})
+                           'quantity': float(qty), 'inventory_disposition': 'waste',
+                           **({'inventory_modifier_keys': mapped[ident]['inventory_modifier_keys']}
+                              if 'inventory_modifier_keys' in mapped[ident] else {})})
     require(actual == requested and result)
     return result
 
 
 def _vector(lines):
     require(isinstance(lines, list) and 0 < len(lines) <= MAX_LINES)
-    require(all(isinstance(row, dict) and set(row) in ({'external_product_id', 'quantity'},
-                {'external_product_id', 'quantity', 'inventory_disposition'}) for row in lines))
-    return [(_line_key(row), row.get('inventory_disposition')) for row in lines]
+    require(all(isinstance(row, dict) and set(row) - {'inventory_disposition', 'inventory_modifier_keys'}
+                == {'external_product_id', 'quantity'} for row in lines))
+    return [(_line_key(row), row.get('inventory_disposition'),
+             tuple(inventory_modifier_mapping.inventory_keys(row['inventory_modifier_keys']))
+             if 'inventory_modifier_keys' in row else None) for row in lines]
 
 
 def check_reversal(db, row, payload):

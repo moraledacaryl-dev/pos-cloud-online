@@ -90,6 +90,9 @@ class Settings(BaseSettings):
     integration_api_key: str = ''
     accounting_integration_token_path: str = '/auth/integration/token'
     inventory_integration_enabled: bool = False
+    inventory_modifier_mapping_enabled: bool = False
+    inventory_modifier_mapping_json: str = ''
+    inventory_modifier_mapping_sha256: str = ''
     inventory_api_base: str = 'https://inventory.hiddenoasis.app/api/v1'
     inventory_integration_token: str = ''
     inventory_pos_events_path: str = '/integrations/pos/events'
