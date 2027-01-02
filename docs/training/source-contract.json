@@ -78,7 +78,7 @@
     "backend/app/services/sync_service.py": "4cd4af00ecff39e398c155c8754772f881af67fee72714bf96b65bdfd6e740b1",
     "backend/app/services/ticket_recipe_service.py": "112811089a430c9421b9b863c498659297cce01910ed55cb08efd7fdb37b5618",
     "backend/app/workers/sync_worker.py": "43fca12ae0bd4909639b1144e35b73b2fe8981fb980af8d843edc62f63c40810",
-    "backend/scripts/pass16_migration_cycle.py": "1a1eac5735d86a8f226d157c97d1860ff8c8c98c91e164b2eb2a2382ef3cefe6",
+    "backend/scripts/pass16_migration_cycle.py": "4d3571963abf0d102c53bd4b9dceabe17bd733751efde8622f62c5cad5a8dc3f",
     "frontend/app/account/page.js": "56306e46853493c57d6656079f22bd0eb36b24cb3e31b99af9dc18c51e8fce67",
     "frontend/app/breakfast/page.js": "d1fdea0a463ba0025debd84eb437f7c1fd6ad6c04bc8e33ea6e16eda3b01f9f8",
     "frontend/app/dashboard/page.js": "97fc495a58d66babddbac4298458f6a4275f81a4baf3739fcd5c80d6399235a7",

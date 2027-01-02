@@ -132,14 +132,17 @@ def test_populated_breakfast_migration_preserves_old_orders(tmp_path):
         c.execute("INSERT INTO register_sessions(id,session_code,register_id,business_date,status,opening_float,closing_expected_cash,variance_amount,blind_close) VALUES(1,'BF',1,'2026-12-24','closed',0,100,0,0)")
         c.execute("INSERT INTO pos_orders(id,order_uuid,order_no,register_session_id,register_id,business_date,order_type,status,kitchen_status,subtotal_amount,discount_amount,tax_amount,service_charge_amount,total_amount,paid_amount,balance_due,synced_to_accounting) VALUES(1,'legacy-order','ORD-1',1,1,'2026-12-24','dine_in','paid','served',100,0,0,0,100,100,0,0)")
         c.execute("INSERT INTO pos_order_payments(id,order_id,tender_type,amount_applied,amount_received,change_given,is_cash) VALUES(1,1,'cash',100,100,0,1)")
+        before_columns=[row[1] for row in c.execute('PRAGMA table_info(pos_orders)')]
         before=c.execute('SELECT * FROM pos_orders').fetchall()
         payments=c.execute('SELECT * FROM pos_order_payments').fetchall()
     migrate('head')
     with sqlite3.connect(p) as c:
-        assert [x[:-2] for x in c.execute('SELECT * FROM pos_orders').fetchall()]==before
+        # Compare original named fields, independent of the order of additive migrations.
+        assert c.execute('SELECT '+','.join(before_columns)+' FROM pos_orders').fetchall()==before
+        assert c.execute('SELECT creation_modifier_presence FROM pos_orders').fetchall()==[(None,)]
         assert c.execute('SELECT breakfast_reservation_id,breakfast_booking_key FROM pos_orders').fetchall()==[(None,None)]
         assert c.execute('SELECT * FROM pos_order_payments').fetchall()==payments
-        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0018_booking_provider_identity'
+        assert c.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='0019_pos_modifier_evidence'
         assert c.execute('SELECT COUNT(*) FROM breakfast_drink_tasks').fetchone()[0]==0
 
 def test_breakfast_same_booking_charge_once_and_reject_override(setup):
