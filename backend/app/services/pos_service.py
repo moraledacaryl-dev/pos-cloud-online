@@ -1188,6 +1188,14 @@ def create_outbox_event(db: Session, *, aggregate_type: str, aggregate_id: int, 
                     or json.loads(existing.payload_json) != json.loads(json_dumps(payload))):
                 raise ValueError('Finalized sale evidence changed. Review the original order.')
             return existing
+        if 'room_charge.request_created' in (existing.event_type, event_type):
+            # The first POS charge request owns the evidence. Never retrofit
+            # a legacy request with newly observed booking identity on retry.
+            if (existing.event_type != event_type or existing.aggregate_type != aggregate_type
+                    or existing.aggregate_id != int(aggregate_id)
+                    or json.loads(existing.payload_json) != json.loads(json_dumps(payload))):
+                raise ValueError('Room charge request evidence changed. Review the original event.')
+            return existing
         if 'payment.collected' in (existing.event_type, event_type):
             # The first persisted payment evidence owns this identity, including
             # older payloads without an explicit order_id. A retry cannot revise
@@ -2339,12 +2347,20 @@ def pay_order(db: Session, order_id: int, payload: OrderPayPayload, user_id: int
         elif _normalize_tender_type(payment.tender_type) in FOLIO_PENDING_TENDERS and payment.amount_applied > 0:
             posting = next((item for item in (payment_payload.get('room_charge_postings') or []) if int(item.get('order_payment_id') or 0) == int(payment.id)), None)
             if posting:
+                # Keep the original native identity privately on this immutable
+                # positive source event, not on staff-facing order serialization.
+                # Missing/legacy identity remains unavailable; never backfill.
+                snapshot = db.get(InHouseBookingSnapshot, posting.get('booking_snapshot_id')) if posting.get('booking_snapshot_id') else None
+                original_identity = booking_provider_identity.snapshot_identity(snapshot) if snapshot else None
+                request_payload = {'order': payment_payload, 'room_charge_posting': posting}
+                if original_identity and original_identity.get('state') == 'mirrored_identity':
+                    request_payload['original_provider_identity'] = original_identity
                 create_outbox_event(
                     db,
                     aggregate_type='room_charge_posting',
                     aggregate_id=posting['id'],
                     event_type='room_charge.request_created',
-                    payload={'order': payment_payload, 'room_charge_posting': posting},
+                    payload=request_payload,
                     idempotency_key=f"room_charge.request_created:{posting['id']}",
                 )
         elif payment.amount_applied > 0:

@@ -82,6 +82,10 @@ def test_actual_posting_transition_creates_one_immutable_unverified_receipt(ctx,
     posting = charge(ctx, snapshot.id)
     original = original_for(db, posting)
     original_payload = original.payload_json
+    proof = json.loads(original_payload)['original_provider_identity']
+    assert proof['accounting_booking_id'] == snapshot.provider_accounting_booking_id
+    assert proof['property_id'] and proof['booking_id'] == snapshot.beds24_booking_id
+    assert 'original_provider_identity' not in json.loads(_serialize_outbox(original)['payload_json'])
     result = confirm(ctx, posting)
     assert result['posting_status'] == 'posted_to_beds24' and result['manual_assertion_state'] == 'unverified_queued'
     row = event_for(db, posting)
@@ -118,7 +122,7 @@ def test_missing_or_changed_evidence_holds_assertion_without_claiming_provider_a
     if kind == 'historical_original':
         original = original_for(db, posting)
         data = json.loads(original.payload_json)
-        data['room_charge_posting']['booking_snapshot'].pop('provider_identity')
+        data.pop('original_provider_identity')
         original.payload_json = json.dumps(data)
     elif kind == 'changed_snapshot':
         booking_provider_identity.invalidate(snapshot, 'changed_binding')
@@ -214,3 +218,86 @@ def test_pending_assertion_holds_before_http_when_identity_or_destination_change
         lambda **kwargs: real(transport=httpx.MockTransport(unexpected), **kwargs))
     result = asyncio.run(sync_service.retry_outbox_event(db, event.id))
     assert result['blocked'] and event.status == 'blocked'
+
+
+@pytest.mark.parametrize('field, value', [
+    ('property_id', '9999999'), ('accounting_booking_id', 99999),
+    ('booking_id', '9999999'), ('arrival', '2026-07-15'),
+    ('departure', '2026-07-19'), ('retrieved_at', '2020-01-01T00:00:00Z'),
+])
+def test_conflicting_original_native_provenance_never_queues_manual_lead(ctx, monkeypatch, field, value):
+    db, _, _, _ = ctx
+    posting = charge(ctx, synchronize(db, monkeypatch, [calendar_row()])[0].id)
+    original = original_for(db, posting)
+    payload = json.loads(original.payload_json)
+    payload['original_provider_identity'][field] = value
+    original.payload_json = json.dumps(payload)
+    db.commit()
+    assert confirm(ctx, posting)['manual_assertion_state'] == 'held'
+    assert event_for(db, posting) is None
+
+
+@pytest.mark.parametrize('field, value', [
+    ('property_id', '9999999'), ('accounting_booking_id', 99999),
+    ('booking_id', '9999999'), ('arrival', '2026-07-15'),
+    ('departure', '2026-07-19'), ('retrieved_at', '2020-01-01T00:00:00Z'),
+])
+def test_original_provenance_conflict_after_queue_blocks_delivery(ctx, monkeypatch, field, value):
+    db, _, _, _ = ctx
+    posting = charge(ctx, synchronize(db, monkeypatch, [calendar_row()])[0].id)
+    assert confirm(ctx, posting)['manual_assertion_state'] == 'unverified_queued'
+    event = event_for(db, posting)
+    original = original_for(db, posting)
+    original.status = 'synced'
+    payload = json.loads(original.payload_json)
+    payload['original_provider_identity'][field] = value
+    original.payload_json = json.dumps(payload)
+    db.commit()
+    real = httpx.AsyncClient
+
+    async def unexpected(_request):
+        pytest.fail('Conflicting original provenance must not be sent')
+
+    monkeypatch.setattr(sync_service.httpx, 'AsyncClient',
+        lambda **kwargs: real(transport=httpx.MockTransport(unexpected), **kwargs))
+    result = asyncio.run(sync_service.retry_outbox_event(db, event.id))
+    assert result['blocked'] and event.status == 'blocked'
+
+
+def test_same_native_binding_refreshed_after_charge_retains_original_evidence(ctx, monkeypatch):
+    db, _, _, _ = ctx
+    snapshot = synchronize(db, monkeypatch, [calendar_row()])[0]
+    posting = charge(ctx, snapshot.id)
+    original = original_for(db, posting)
+    initial = json.loads(original.payload_json)['original_provider_identity']
+    refreshed = synchronize(db, monkeypatch, [calendar_row()])[0]
+    assert refreshed.id == snapshot.id
+    assert confirm(ctx, posting)['manual_assertion_state'] == 'unverified_queued'
+    payload = json.loads(event_for(db, posting).payload_json)
+    assert payload['initial_mirrored_at'] == initial['mirrored_at']
+    assert original.payload_json and json.loads(original.payload_json)['original_provider_identity'] == initial
+
+def test_room_charge_original_cannot_be_rewritten_or_retrofitted(ctx, monkeypatch):
+    db, _, _, _ = ctx
+    posting = charge(ctx, synchronize(db, monkeypatch, [calendar_row()])[0].id)
+    row = original_for(db, posting)
+    payload = json.loads(row.payload_json)
+    key = row.idempotency_key
+    def replay(data):
+        return create_outbox_event(db, aggregate_type=row.aggregate_type, aggregate_id=row.aggregate_id,
+            event_type=row.event_type, idempotency_key=key, payload=data)
+    assert replay(payload).id == row.id
+    changed = json.loads(row.payload_json)
+    changed['original_provider_identity']['property_id'] = '9999999'
+    with pytest.raises(ValueError, match='evidence changed'):
+        replay(changed)
+    db.rollback()
+    assert json.loads(original_for(db, posting).payload_json) == payload
+    legacy = json.loads(row.payload_json)
+    legacy.pop('original_provider_identity')
+    row.payload_json = json.dumps(legacy)
+    db.commit()
+    with pytest.raises(ValueError, match='evidence changed'):
+        replay(payload)
+    db.rollback()
+    assert json.loads(original_for(db, posting).payload_json) == legacy
