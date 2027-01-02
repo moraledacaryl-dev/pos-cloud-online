@@ -143,6 +143,7 @@ def test_rejected_modifier_edit_keeps_original_lines_and_totals_before_rollback(
 
 def test_modifier_presence_on_original_create_and_replay(db):
     from uuid import uuid4
+
     from app.services.pos_service import OrderCreateReplayConflict
 
     item, session = _order_context(db)
@@ -167,11 +168,12 @@ def test_modifier_presence_on_original_create_and_replay(db):
 
 def test_original_choices_survive_catalog_change_and_hold_inventory(db):
     from uuid import uuid4
-    from app.services.inventory_integration import enqueue_inventory_event
+
     from app.models.entities import SyncOutboxEvent
     from app.schemas.common import OrderPayPayload
-    from app.services.pos_service import pay_order
+    from app.services.inventory_integration import enqueue_inventory_event
     from app.services.inventory_reversal_evidence import original_sale
+    from app.services.pos_service import pay_order
 
     item, session = _order_context(db)
     catalog = db.get(CatalogItem, item)
@@ -291,6 +293,7 @@ def test_reopen_selected_ticket_keeps_exact_original_selection(db):
 def test_modifier_migration_keeps_legacy_choices_unknown(fresh):
     from importlib.util import module_from_spec, spec_from_file_location
     from pathlib import Path
+
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
     from sqlalchemy import inspect
@@ -313,6 +316,15 @@ def test_modifier_migration_keeps_legacy_choices_unknown(fresh):
                 assert {c['name']: c for c in inspect(con).get_columns(table)}[field]['nullable']
                 if not fresh:
                     assert con.exec_driver_sql(f'SELECT {field} FROM {table}').scalar() is None
+            if not fresh:
+                for table, field in migration.FIELDS:
+                    con.exec_driver_sql(f"UPDATE {table} SET {field} = '[]'")
+                    with pytest.raises(RuntimeError, match='Original POS modifier evidence exists'):
+                        migration.downgrade()
+                    for name, column in migration.FIELDS:
+                        assert column in {c['name']: c for c in inspect(con).get_columns(name)}
+                    assert con.exec_driver_sql(f'SELECT {field} FROM {table}').scalar() == '[]'
+                    con.exec_driver_sql(f'UPDATE {table} SET {field} = NULL')
             migration.downgrade()
             for table, field in migration.FIELDS:
                 assert field not in {c['name'] for c in inspect(con).get_columns(table)}

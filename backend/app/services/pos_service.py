@@ -54,7 +54,7 @@ from app.schemas.common import (
     RegisterUpdate,
     RoomChargePostingStatusUpdate,
 )
-from app.services import booking_provider_identity, manual_room_posting_assertion, register_close_evidence
+from app.services import booking_provider_identity, manual_room_posting_assertion, modifier_evidence, register_close_evidence
 from app.services.approval_service import create_manager_approval
 from app.services.audit_service import write_audit_log
 from app.services.financial_precision import (
@@ -70,7 +70,6 @@ from app.services.financial_precision import (
     _decimal as _decimal,
 )
 from app.services.kds_stream import publish_kds_event
-from app.services import modifier_evidence
 from app.services.order_pricing_domain import is_breakfast_catalog_item, validated_modifier_total
 from app.services.order_state_policy import assert_order_action
 from app.services.payment_control_policy import validate_payment_control

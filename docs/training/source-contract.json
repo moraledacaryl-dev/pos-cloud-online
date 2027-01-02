@@ -2,7 +2,7 @@
   "production_commit": "446e464a71793cf5f5b5777edc98b77c1e549a3a",
   "protected_files": {
     "backend/app/services/modifier_evidence.py": "764109ce2165b36baad671eb66ac2db4fa218055942d43dfe0665d15feb1089d",
-    "backend/alembic/versions/0019_pos_modifier_evidence.py": "5ba108ce5cb18f2f0ade2831db4ed5b5bc7204afcb107b2a9870243ad05fdf26",
+    "backend/alembic/versions/0019_pos_modifier_evidence.py": "3c0d551d239495cd2e02863330a49131975f5c13f5a9ca5c766b77c2a63f5be0",
     "backend/alembic/versions/0001_initial_schema.py": "d1078d787da6c105d81db598bd2e3e4bb5174f4974f1182864885c0ffe96cadd",
     "backend/alembic/versions/0016_breakfast_reservation.py": "7dba2b0f5483e80b45e4780ba790255e820c824fbbd3e0f063b6dd7177586d1d",
     "backend/alembic/versions/0017_breakfast_drink_task.py": "0a3e03f02e34130f694f5a5847bf80ffc3942559081b3f3eadf674b83c6ca3af",
@@ -65,7 +65,7 @@
     "backend/app/services/order_state_policy.py": "3f192de782e1280ded9698553396291680d453c30182e4821b07a8559ccc9303",
     "backend/app/services/payment_control_policy.py": "9b0ba64f5318f17c9f79220b95fe852b08b9e6aa15aa4823321f097ffdc6f5be",
     "backend/app/services/permission_service.py": "8cb8293c020b08f6fb91f084a57bce5f9c33935fe3d36f08bdfbedc5295f8f00",
-    "backend/app/services/pos_service.py": "f8bcd8570cad865294781edb5cf4d4af09759354e4cc63742908e80885a04028",
+    "backend/app/services/pos_service.py": "a39df61fc25eddaf24810e2d0a3d61d0479ce76a1668bee3a5376ad00a7ec005",
     "backend/app/services/recipe_service.py": "7cc4bedb01d0b0fc0d7d5b50639b388be490a5083d9c54170fc43fa3679937db",
     "backend/app/services/refund_domain.py": "8a337e4f5f62c179c4e9577c581846242754d8b4f6222cdad894304c75341cdb",
     "backend/app/services/reliability_policy.py": "8ff9be6dbd3f85c0d7501df08bbba95aa113a40c54e6e568096be6b9dab81353",

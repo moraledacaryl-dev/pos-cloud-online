@@ -22,5 +22,11 @@ def upgrade():
 
 
 def downgrade():
+    # Check both fields before dropping either; original transaction evidence is
+    # not reconstructible after a populated downgrade.
+    bind = op.get_bind()
+    for table, name in FIELDS:
+        if bind.execute(sa.text(f'SELECT 1 FROM {table} WHERE {name} IS NOT NULL LIMIT 1')).first():
+            raise RuntimeError('Original POS modifier evidence exists; preserve schema during rollback')
     for table, name in reversed(FIELDS):
         op.drop_column(table, name)
