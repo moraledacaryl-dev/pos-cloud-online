@@ -483,3 +483,24 @@ def test_candidate_kitchen_recall_in_actual_training_sample(training):
     assert client.post(path,json={"kitchen_status":"ready"}).status_code==400
     answer(client,attempt)
     assert ok(client.post("/api/training/check",json={}))["status"]=="passed"
+
+
+def test_room_charge_lessons_preserve_select_only_and_pending_handoff():
+    charge, mismatch, pending = (BY_ID[key] for key in ("room-charge", "wrong-guest", "folio-status"))
+    for lesson in (charge, mismatch, pending):
+        assert lesson["module"] == "D"
+        assert "cashier" in lesson["roles"]
+        assert "kitchen" not in lesson["roles"]
+    assert (charge["route"], charge["kind"]) == ("/pos", "room")
+    steps = " ".join(charge["steps"])
+    assert steps.index("Check the booking confirmation") < steps.index("Finalize / Send to Folio")
+    assert "verified bookings only" in charge["problem"]
+    assert "pending folio" in steps
+    assert "does not add cash" in charge["rule"]
+    for lesson in (mismatch, pending):
+        assert (lesson["route"], lesson["kind"]) == ("/room-charges", "read")
+    assert "Stop and ask Reception" in mismatch["correct"]
+    assert "original order number" in pending["problem"]
+    assert "current posting status" in pending["correct"]
+    assert "actual receipt/date" in pending["problem"]
+    assert "A new room charge for the same amount." in pending["wrong"]
