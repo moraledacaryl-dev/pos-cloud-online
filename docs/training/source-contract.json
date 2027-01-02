@@ -63,7 +63,7 @@
     "backend/app/services/order_state_policy.py": "3f192de782e1280ded9698553396291680d453c30182e4821b07a8559ccc9303",
     "backend/app/services/payment_control_policy.py": "9b0ba64f5318f17c9f79220b95fe852b08b9e6aa15aa4823321f097ffdc6f5be",
     "backend/app/services/permission_service.py": "8cb8293c020b08f6fb91f084a57bce5f9c33935fe3d36f08bdfbedc5295f8f00",
-    "backend/app/services/pos_service.py": "8c86eaa8516d7841cf930bab1de5cf2267c020a129bdb658b9d19e4abdeba967",
+    "backend/app/services/pos_service.py": "f4403623ccfe73dcefed8dd0262e08464da0dddefad2db47b9b3cf44932611f3",
     "backend/app/services/recipe_service.py": "7cc4bedb01d0b0fc0d7d5b50639b388be490a5083d9c54170fc43fa3679937db",
     "backend/app/services/refund_domain.py": "8a337e4f5f62c179c4e9577c581846242754d8b4f6222cdad894304c75341cdb",
     "backend/app/services/reliability_policy.py": "8ff9be6dbd3f85c0d7501df08bbba95aa113a40c54e6e568096be6b9dab81353",
@@ -112,7 +112,7 @@
     "backend/app/services/booking_provider_identity.py": "8935032c9729f8ce715aeb4561a31670a8b92a34d1061676c665287e127010c3",
     "backend/app/services/category_settlement_evidence.py": "0d61a92ce904a01a35e5334babd43a29712186def2355e562b743ddaa62a15c5",
     "backend/app/services/inventory_reversal_evidence.py": "cab11bb76ce21bf5a0c6694d01f8a4e9358cd31843d92f0023ae3ed0eba51a08",
-    "backend/app/services/manual_room_posting_assertion.py": "359a703ed86dbc927a461042ff6e75e7f4f0bc5b14d994c6f4c8b60a8be00ca2",
+    "backend/app/services/manual_room_posting_assertion.py": "e57a82ca110903e9d2b7a220986f2bd50607dc5531845ed0f886ce96d165ad3f",
     "backend/app/api/breakfast_readiness.py": "0e83fce27cd1dabdaeb139806eb08e2d016560dccacf9cd4323a51e0c04f2c0c",
     "backend/app/api/reception_breakfast.py": "0c51cc04db322692d2332081a54385a37c5c84248b15e5ea9a0807255f8d6772",
     "frontend/components/BreakfastReadiness.js": "5502f7137b9bcbf7ee5104c51792502439e8d7487dd3e86a70f307329a471b59"
@@ -210,5 +210,12 @@
     "media_approved": false,
     "lesson_draft": "docs/training/REGISTER-CLOSE-REVIEW-OWNER.md",
     "course_impact": "Reviewed Count and close, Record a difference, Reopen and Sync review against the changed exact receipt validator. Staff keep the physical count and original signed close packet; a retry may acknowledge an independently reviewed reference but never prove cash posting. Reviewer must differ from original closer; no new employee action or authority, and no candidate activation or media distribution."
+  },
+  "original_booking_identity_review": {
+    "source_commit": "9dfe54cac5252fba0b2c1e5367b3421d8bb8246c",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "course_impact": "Reviewed D01 room-charge, D02 wrong-guest and D03 folio-status. The original native booking identity remains private. Missing or conflicting evidence cannot support a manual posting lead. Cashiers select a verified stay, stop on mismatch and hand off the original pending order to Reception. A posting is not proof of payment. No new employee action or permission."
   }
 }
