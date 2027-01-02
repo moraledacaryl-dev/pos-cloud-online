@@ -68,7 +68,7 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
   const [view, setView] = useState(initialView || defaults.view);
   const [tickets, setTickets] = useState([]);
   const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
+  const [ticketError, setTicketError] = useState(null);
   const [connectionState, setConnectionState] = useState('connecting');
   const [newTicketCount, setNewTicketCount] = useState(0);
   const [partialLine, setPartialLine] = useState(null);
@@ -154,22 +154,24 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     try {
       const rows = await fetchKitchenTickets({ station: station || undefined, statuses },scopedOperator);
       if (!current()) return;
-      const safeRows = Array.isArray(rows) ? rows : [];
-      const incoming = safeRows.filter((row) => !seenRef.current.has(row.line_id));
-      safeRows.forEach((row) => seenRef.current.add(row.line_id));
+      if (!Array.isArray(rows)) throw new Error('Invalid ticket list.');
+      const incoming = rows.filter((row) => !seenRef.current.has(row.line_id));
+      rows.forEach((row) => seenRef.current.add(row.line_id));
       if (incoming.length && view === 'active') {
         setNewTicketCount((prev) => prev + incoming.length);
         await playAlert();
       }
       if (!current()) return;
-      setTickets(safeRows);
+      setTickets(rows);
       setTicketSelection(selectionKey);
       setLastRefreshAt(new Date());
-      setError('');
+      setTicketError(null);
     } catch (e) {
       if (current()) {
-        setError(e.message || 'Failed to load kitchen tickets.');
-        blockStaleScope(e);
+        if (blockStaleScope(e)) return;
+        setTicketSelection(null);
+        setTickets([]);
+        setTicketError({ selectionKey, message: e.message });
       }
     }
   }
@@ -242,7 +244,9 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [station, view, soundEnabled, recipeLine, selectionInitialized]);
 
-  const visibleTickets = useMemo(() => ticketSelection === selectionKey ? tickets : [], [ticketSelection, selectionKey, tickets]);
+  const ticketsLoaded = ticketSelection === selectionKey;
+  const currentError = ticketError?.selectionKey === selectionKey ? ticketError : null;
+  const visibleTickets = useMemo(() => ticketsLoaded ? tickets : [], [ticketsLoaded, tickets]);
   const grouped = useGroupedKitchenTickets(visibleTickets);
   const allDay = useMemo(() => allDayRows(visibleTickets), [visibleTickets]);
 
@@ -335,8 +339,8 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
           <h1>{defaults.title}</h1>
           <div className="kds-top-actions">
             <span className={`badge ${connectionState === 'connected' ? 'success' : connectionState === 'connecting' ? 'warn' : 'danger'}`}>{connectionState === 'connected' ? 'Live updates connected' : connectionState === 'connecting' ? 'Connecting · polling active' : 'Live updates offline · polling active'}</span>
-            <span className="small muted">Last refreshed {lastRefreshAt ? lastRefreshAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}</span>
-            <span className={`badge ${newTicketCount ? 'warn' : 'info'}`}>{newTicketCount ? `${newTicketCount} new` : 'No new'}</span>
+            <span className="small muted">Last refreshed {ticketsLoaded && lastRefreshAt ? lastRefreshAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}</span>
+            {ticketsLoaded && <span className={`badge ${newTicketCount ? 'warn' : 'info'}`}>{newTicketCount ? `${newTicketCount} new` : 'No new'}</span>}
             <button type="button" className="secondary" aria-pressed={soundEnabled} onClick={() => enableSound().catch(() => {})}>{soundEnabled ? 'Sound enabled' : 'Enable sound'}</button>
             <button type="button" className="secondary" onClick={() => { setNewTicketCount(0); loadTickets().catch(() => {}); }}>Refresh</button>
             <button type="button" className="secondary" onClick={() => window.print()}>Print</button>
@@ -361,9 +365,14 @@ export default function KitchenPage({ initialStation = '', initialView = '' }) {
       {selectionInitialized&&<BreakfastPreparationPanel station={station} scopeEnforced={stationScope!==null} allowSecondaryDrinks={stationScope!==null&&user?.role==='kitchen'} operator={scopedOperator}/>}
 
       {!!notice && <p className="notice-text">{notice}</p>}
-      {!!error && <p className="error-text">{error}</p>}
 
-      {view === 'all_day' ? (
+      {!ticketsLoaded ? (
+        <section className="section">
+          {currentError ? (
+            <p role="alert" className="error-text">Tickets unavailable. {currentError.message} Use Refresh to check again.</p>
+          ) : <p role="status" className="muted">Loading tickets…</p>}
+        </section>
+      ) : view === 'all_day' ? (
         <section className="section kds-all-day">
           <div className="kds-section-head">
             <h2>All Day</h2>

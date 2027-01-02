@@ -79,7 +79,7 @@
     "frontend/app/account/page.js": "56306e46853493c57d6656079f22bd0eb36b24cb3e31b99af9dc18c51e8fce67",
     "frontend/app/breakfast/page.js": "27aab90ef4ef43dd0f7a925c9abc1f441ebbec772190fb7650fd211a5d1b905a",
     "frontend/app/dashboard/page.js": "97fc495a58d66babddbac4298458f6a4275f81a4baf3739fcd5c80d6399235a7",
-    "frontend/app/kitchen/page.js": "a3f8700567fc3dfb48e589718b530d404bc959c43acef14c6787d5d89775206c",
+    "frontend/app/kitchen/page.js": "2c1524de8ed860187644a515bdf033a2f1e02814d9b81a209a08587c0b7b34f5",
     "frontend/app/login/page.js": "589195aba0d9b859aa9db7a16c2097f76465aaf93ae35b6ad5927b9fa329d53a",
     "frontend/app/orders/page.js": "b3406153387fba2d9277614db10f7c59e5c755f4d292afb2ac96c2e2c3ad472b",
     "frontend/app/pos-identity.css": "91e355cc29d9edce8f2a4e88e5efaa974de70b6373f8e0cede45d320d6ba564f",
@@ -155,5 +155,12 @@
     "activation_confirmed": false,
     "media_approved": false,
     "course_impact": "Existing uncertain-payment, refund, partial-refund and sync-review lessons already teach verify original payment or order, no duplicate sale/refund and escalation. Restricted after-hours recovery and late cash drawer review are owner-candidate only; the staff course does not imply these held routes are available. Named station and owner category checks remain default off. Published production source, 45 lessons and approved media unchanged."
+  },
+  "ticket_loading_review": {
+    "source_commit": "cdfbf732ba8f00a48de78b9ab7d24d0887fd8cba",
+    "state": "owner_review_only",
+    "activation_confirmed": false,
+    "media_approved": false,
+    "course_impact": "Candidate acknowledge lesson and check cover Cafe, loading, Refresh after failure, filtered empty results and starting work once. Production course and separate videos remain unchanged."
   }
 }
